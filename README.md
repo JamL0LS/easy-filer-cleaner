@@ -39,7 +39,7 @@ Or double-click `Start Easy Filer Cleaner.bat`.
 ## Releasing
 
 1. Raise `VERSION` in `efc_app.py` and add a `## <version>` section to `CHANGELOG.md`.
-2. Push a tag: `git tag v1.0.4 && git push origin v1.0.4`.
+2. On GitHub, open Actions > Release > Run workflow (or push a tag like `v1.0.4`).
 3. The Release workflow builds the exe and `.msi` and publishes the release with the changelog notes. The app's update pop-up picks it up.
 
 ## Tests
