@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.13"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.14"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
@@ -69,17 +69,17 @@ def user_folders():
     return [h / n for n in ("Downloads", "Desktop", "Documents", "Videos", "Pictures", "Music")]
 
 
-def item_for(path, st, reasons, select, is_dir=False, size=None):
+def item_for(path, st, reasons, select, is_dir=False, size=None, cat="Modpacks & launchers"):
     """One result row. The contents check runs later, only on rows that get shown (add_warnings)."""
     p = Path(path)
     ext = p.suffix.lower().lstrip(".")
-    cat, fmt = ("Modpacks & launchers", "FOLDER") if is_dir else (efc.category(ext), ext.upper() or "NO_EXTENSION")
+    cat, fmt = (cat, "FOLDER") if is_dir else (efc.category(ext), ext.upper() or "NO_EXTENSION")
     return {
         "path": str(p), "name": p.name, "parent": str(p.parent), "parentName": p.parent.name,
         "size": st.st_size if size is None else size, "category": cat, "format": fmt,
         "modified": st.st_mtime, "opened": st.st_atime, "created": st.st_ctime,
         "reasons": reasons, "selected": select, "warn": False, "isDir": is_dir,
-        "preview": preview_kind(ext),
+        "preview": None if is_dir else preview_kind(ext),
     }
 
 
@@ -171,18 +171,40 @@ def scan_downloads(folder, age_days, min_bytes, progress):
     now, out = time.time(), []
     with os.scandir(folder) as it:  # on Windows each entry carries its size and dates: no extra lookup per file
         entries = sorted(it, key=lambda e: e.name)
+    names = {e.name.lower() for e in entries}
     for e in entries:
         p = Path(e.path)
         try:
-            if not e.is_file() or e.name == efc.LOG_NAME or e.name.lower() == "desktop.ini":
+            if e.is_dir() and not e.is_symlink():
+                if e.name == efc.SORTED_DIR or e.name.startswith("."):
+                    continue
+                out.append(folder_item(p, e.stat(), names, now, age_days, min_bytes))
+            elif e.is_file() and e.name != efc.LOG_NAME and e.name.lower() != "desktop.ini":
+                st = e.stat()
+                r, pre = reasons_for(p.name, st, now, age_days, min_bytes, loose_spot=True, in_downloads=True)
+                out.append(item_for(p, st, r, pre))
+            else:
                 continue
-            st = e.stat()
         except OSError:
             continue
-        r, pre = reasons_for(p.name, st, now, age_days, min_bytes, loose_spot=True, in_downloads=True)
-        out.append(item_for(p, st, r, pre))
         progress(1, out[-1])
     return out
+
+
+def folder_item(p, st, names, now, age_days, min_bytes):
+    """A folder in Downloads, often an unzipped download. Never pre-checked: it may be the only copy."""
+    size = efc.folder_size(p)
+    twin = next((f"{p.name}.{x}" for x in ARCHIVE_EXTS if f"{p.name}.{x}".lower() in names), None)
+    r = [f"Unzipped from {twin}, which is also here" if twin else "Folder"]
+    idle = (now - st.st_mtime) / DAY
+    if idle >= age_days:
+        r.append(f"Not changed in {int(idle)} days")
+    if size >= min_bytes:
+        r.append(f"Big folder ({efc.human(size)})")
+    return item_for(p, st, r, False, is_dir=True, size=size, cat="Folders")
+
+
+ARCHIVE_EXTS = ("zip", "rar", "7z", "tar", "gz", "tgz")
 
 
 def drives():
@@ -476,8 +498,11 @@ def undo(action, paths):
     return {"restored": restored}
 
 
-def act(action, paths):
+def act(action, paths, target=None):
     done, failed = [], []
+    if action == "move":
+        if not target or not os.path.isabs(target) or not os.path.isdir(target):
+            return {"done": [], "failed": [{"path": p, "error": "That folder doesn't exist"} for p in paths]}
     with lock:
         known = dict(state["known"])
     for p in paths:
@@ -488,11 +513,19 @@ def act(action, paths):
                 err = recycle_with_retry(p)
             elif action == "sort":
                 src = Path(p)
-                cat, fmt, _ = efc.classify(src)
+                cat, fmt = ("Folders", "") if src.is_dir() else efc.classify(src)[:2]
                 dest = efc.unique(src.parent / efc.SORTED_DIR / cat / fmt / src.name)
                 moved = efc.move_files([(src, dest)], src.parent)
                 holders = [] if moved else who_has(p)
                 err = None if moved else (f"Open in {', '.join(holders)}" if holders else "couldn't be moved")
+            elif action == "move":
+                src = Path(p)
+                dest = efc.unique(Path(target) / src.name)
+                if Path(target).resolve().is_relative_to(src.resolve()):
+                    err = "A folder can't go inside itself"
+                else:
+                    shutil.move(str(src), str(dest))  # another drive: copies, then deletes the original
+                    err = None
             else:
                 err = "unknown action"
         except OSError as e:
@@ -501,7 +534,7 @@ def act(action, paths):
         if not err:
             with lock:
                 state["removed"][p] = {"action": action, "item": known[p],
-                                       "dest": str(dest) if action == "sort" else None}
+                                       "dest": str(dest) if action in ("sort", "move") else None}
     with lock:
         for p in done:
             state["known"].pop(p, None)
@@ -824,7 +857,9 @@ class Handler(BaseHTTPRequestHandler):
             err = empty_bin()
             return self.send_json({"error": err} if err else bin_info(), 500 if err else 200)
         if u.path == "/api/act":
-            return self.send_json(act(data.get("action"), data.get("paths", [])))
+            return self.send_json(act(data.get("action"), data.get("paths", []), data.get("target")))
+        if u.path == "/api/pickfolder":
+            return self.send_json(pick_folder())
         if u.path == "/api/open":
             p = data.get("path", "")
             with lock:
@@ -853,7 +888,21 @@ def on_drop(event):
             return
 
 
+WINDOW = None
+
+
+def pick_folder():
+    """Windows' own folder picker, shown by the app window."""
+    if not WINDOW:
+        return {"error": "The folder picker only works in the app window"}
+    import webview
+    kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+    got = WINDOW.create_file_dialog(kind)
+    return {"path": got[0] if got else None}
+
+
 def main():
+    global WINDOW
     if "--remind" in sys.argv:
         return remind()
     load_last_scan()
@@ -873,7 +922,7 @@ def main():
         webbrowser.open(url)
         return srv.serve_forever()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    window = webview.create_window("Easy Filer Cleaner", url, width=1440, height=900, min_size=(980, 640),
+    window = WINDOW = webview.create_window("Easy Filer Cleaner", url, width=1440, height=900, min_size=(980, 640),
                                    background_color="#060607")
 
     def hook_drop():

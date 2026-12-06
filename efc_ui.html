@@ -77,7 +77,8 @@ aside h4{margin:16px 10px 6px;font-size:12px;color:var(--faint);font-weight:600}
 .search input{flex:1;background:none;border:0;outline:none}
 select{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 .tb-note{color:var(--faint);font-size:12.5px;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.scroll{flex:1;overflow:auto;padding:18px 20px 120px}
+.scroll{flex:1;overflow:auto;padding:18px 20px 120px;position:relative}
+.marquee{position:absolute;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:2px;pointer-events:none;z-index:5}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
 
 .disk{margin-bottom:18px;padding:14px 16px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);animation:rise .5s var(--ease) both}
@@ -303,7 +304,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
         </select>
         <select id="fmt" aria-label="Only show this format"><option value="">All formats</option></select>
         <button class="btn small" id="groupBtn" aria-pressed="false">Group similar</button>
-        <span class="tb-note">Click a preview to open it · Click elsewhere to select · Shift-click for a range · Ctrl+A for all</span>
+        <span class="tb-note">Click a preview to open it · Click elsewhere to select · Shift-click for a range · Drag a box to select many · Ctrl+A for all</span>
       </div>
       <div class="scroll" id="scroll"><div id="body"></div></div>
       <div class="bar" id="bar">
@@ -311,6 +312,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
         <button class="btn" id="selSug">Select suggested</button>
         <button class="btn" id="selNone">Clear</button>
         <button class="btn" id="sortBtn">Sort into folders</button>
+        <button class="btn" id="moveBtn" title="Move everything selected to a folder you pick, on any drive">Move to…</button>
         <button class="btn danger" id="delBtn">Move to Recycle Bin</button>
       </div>
     </section>
@@ -339,7 +341,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 <script>
 const T = new URLSearchParams(location.search).get("t");
 const $ = s => document.querySelector(s);
-const COLORS = {"Documents":"#6c9bd2","Images":"#c47fb0","Video":"#d08a5a","Audio":"#c9a94e","Archives":"#8f86c9","Installers":"#d06b6b",
+const COLORS = {"Folders":"#b7a26a","Documents":"#6c9bd2","Images":"#c47fb0","Video":"#d08a5a","Audio":"#c9a94e","Archives":"#8f86c9","Installers":"#d06b6b",
   "Code":"#6bab84","Fonts":"#a0a0a8","3D models":"#5fa8a0","Game files":"#8fb36b","Torrents":"#5f8fc0","Unfinished downloads":"#c99a5a",
   "Modpacks & launchers":"#9ab35a","Other":"#8a8a92"};
 // Friendlier names for people who don't think in file extensions
@@ -553,8 +555,8 @@ function card(i, k){
   const src = `/file?t=${T}&p=${encodeURIComponent(i.path)}`;
   const thumb = i.preview === "img" ? `<img alt="" decoding="async" data-src="${src}" onload="this.classList.add('ld');this.parentNode.classList.add('has')" onerror="this.remove()">`
     : i.preview === "video" ? `<video muted preload="metadata" data-src="${src}#t=1" onloadeddata="this.classList.add('ld');this.parentNode.classList.add('has')" onerror="this.remove()"></video>` : "";
-  const badge = i.isDir ? (i.game || "MOD") : (i.format === "NO_EXTENSION" ? "?" : i.format);
-  const flag = i.inUse ? `<span class="flag w">In use</span>` : i.warn ? `<span class="flag w">Check this</span>` : i.isDir ? `<span class="flag s">${esc(i.launcher)}</span>` : "";
+  const badge = i.isDir ? (i.game || (i.launcher ? "MOD" : "FOLDER")) : (i.format === "NO_EXTENSION" ? "?" : i.format);
+  const flag = i.inUse ? `<span class="flag w">In use</span>` : i.warn ? `<span class="flag w">Check this</span>` : i.launcher ? `<span class="flag s">${esc(i.launcher)}</span>` : "";
   const w = why(i);
   el.innerHTML = `<span class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>${flag}
     <div class="thumb${["audio", "pdf", "text", "archive"].includes(i.preview) ? " aud" : ""}"><span class="badge" style="--c:${c}">${esc(badge)}</span>${thumb}${i.preview ? `<span class="zoom">${{video: "▶ Watch", audio: "▶ Listen", text: "Peek", archive: "See inside"}[i.preview] || "View"}</span>` : ""}</div>
@@ -609,7 +611,7 @@ let tipT;
 function showTip(i, el){
   const t = $("#tip");
   const rows = [["Type", `${label(i.category)} · ${i.format}${FMT[i.format] ? " (" + FMT[i.format] + ")" : ""}`], ["Size", `${human(i.size)} (${i.size.toLocaleString()} bytes)`],
-    ["Location", i.parent], ...(i.isDir ? [["Launcher", i.launcher], ["Game", i.game]] : []),
+    ["Location", i.parent], ...(i.launcher ? [["Launcher", i.launcher], ["Game", i.game]] : []),
     ["Modified", `${ago(i.modified)} · ${date(i.modified)}`], ["Last opened", date(i.opened)], ["Created", date(i.created)]];
   t.innerHTML = `<h5>${esc(i.name)}</h5><dl>${rows.map(([a,b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join("")}</dl>
     ${i.reasons.length ? `<ul>${i.reasons.map(r => `<li class="${/^(Contents|In use)/.test(r)?"w":""}">${esc(r)}</li>`).join("")}</ul>` : ""}`;
@@ -635,7 +637,7 @@ function updateBar(){
   $("#selN").textContent = s.length;
   countTo($("#selSize"), bytes, n => s.length ? "· " + human(n) : "");
   $("#bar").classList.toggle("on", items.length > 0 && !scanning);
-  $("#delBtn").disabled = $("#sortBtn").disabled = !s.length;
+  $("#delBtn").disabled = $("#sortBtn").disabled = $("#moveBtn").disabled = !s.length;
   $("#sortBtn").style.display = scanMode === "downloads" ? "" : "none";
   const v = document.querySelector('#views [data-v="selected"] .n'); if (v) v.textContent = s.length;
   document.querySelectorAll(".group").forEach(g => g._paint && g._paint());
@@ -661,7 +663,15 @@ function confirmBox(title, text, yes, arr){
 }
 async function run(action){
   const arr = items.filter(i => sel.has(i.path)), size = human(sum(arr));
-  const ok = action === "recycle"
+  let target = null;
+  if (action === "move"){
+    const r = await api("/api/pickfolder", {});
+    if (r.error) return toast(r.error, true);
+    if (!(target = r.path)) return;  // picker closed
+  }
+  const ok = action === "move"
+    ? await confirmBox(`Move ${arr.length} item${arr.length>1?"s":""} to ${target}?`, `${size} in all. Moving to another drive copies first, so big folders can take a while. You can undo right after.`, "Move", arr)
+    : action === "recycle"
     ? await confirmBox(`Move ${arr.length} item${arr.length>1?"s":""} to the Recycle Bin?`, `This frees ${size}. You can undo right after, or restore them from the Recycle Bin later.`, "Move to Recycle Bin", arr)
     : await confirmBox(`Sort ${arr.length} file${arr.length>1?"s":""} into folders?`, `They go into Downloads\\Sorted\\<Type>\\<Format>. You can undo right after.`, "Sort files", arr);
   if (!ok) return;
@@ -670,13 +680,13 @@ async function run(action){
   document.querySelectorAll(".card").forEach(c => { if (!paths.has(c._item.path)) return;
     c.querySelectorAll("video,img").forEach(m => { m.removeAttribute("src"); if (m.load) m.load() }) });
   const modal = $("#modal"), box = $(".modal");
-  $("#mTitle").textContent = action === "recycle" ? "Moving to the Recycle Bin…" : "Sorting files…";
+  $("#mTitle").textContent = action === "recycle" ? "Moving to the Recycle Bin…" : action === "move" ? `Moving to ${target}…` : "Sorting files…";
   $("#mText").textContent = ""; box.classList.add("busy"); modal.classList.add("on"); modal.onkeydown = null;
   const done = [], failed = [];
   for (const [n, i] of arr.entries()){
     $("#mStep").textContent = `${n + 1} of ${arr.length}: ${i.name}`;
     $("#mBar").style.width = (n / arr.length * 100) + "%";
-    const r = await api("/api/act", {action, paths: [i.path]});
+    const r = await api("/api/act", {action, paths: [i.path], target});
     done.push(...r.done); failed.push(...r.failed.map(f => ({...f, name: i.name})));
   }
   $("#mBar").style.width = "100%";
@@ -687,7 +697,7 @@ async function run(action){
   setTimeout(() => { items = items.filter(i => !gone.has(i.path)); gone.forEach(p => sel.delete(p)); renderSide(); render(); updateBar() }, 350);
   if (done.length){
     if (action === "recycle") celebrate(sum(goneItems), done.length);
-    toast(action === "recycle" ? `Moved ${done.length} to the Recycle Bin` : `Sorted ${done.length} files`, false, {label: "Undo", run: async () => {
+    toast(action === "recycle" ? `Moved ${done.length} to the Recycle Bin` : action === "move" ? `Moved ${done.length} to ${target}` : `Sorted ${done.length} files`, false, {label: "Undo", run: async () => {
       const r = await api("/api/undo", {action, paths: done});
       items.push(...r.restored); renderSide(); render(); updateBar();
       toast(r.restored.length === done.length ? `Put back ${r.restored.length}` : `Put back ${r.restored.length} of ${done.length}`, r.restored.length < done.length);
@@ -698,6 +708,45 @@ async function run(action){
   if (failed.length > 3) toast(`…and ${failed.length - 3} more couldn't be moved`, true);
 }
 $("#delBtn").onclick = () => run("recycle");
+$("#moveBtn").onclick = () => run("move");
+
+// ----- drag a box with the mouse to select many cards (dragging from a ticked card unticks instead) -----
+{
+  const sc = $("#scroll"); let drag = null;
+  const at = e => { const r = sc.getBoundingClientRect(); return [e.clientX - r.left + sc.scrollLeft, e.clientY - r.top + sc.scrollTop] };
+  sc.addEventListener("mousedown", e => {
+    if (e.button !== 0 || scanning || e.target.closest("button,input,select,a,.disk") || !e.target.closest("#body")) return;
+    const card = e.target.closest(".card");
+    drag = {p: at(e), x: e.clientX, y: e.clientY, on: !(card && sel.has(card._item.path)), base: new Set(sel), box: null};
+  });
+  addEventListener("mousemove", e => {
+    if (!drag) return;
+    if (!drag.box){
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;  // a small wobble is still a click
+      drag.box = document.createElement("div"); drag.box.className = "marquee"; sc.appendChild(drag.box);
+      $("#tip").classList.remove("on"); clearTimeout(tipT);
+    }
+    e.preventDefault();
+    const r = sc.getBoundingClientRect();
+    if (e.clientY > r.bottom - 30) sc.scrollTop += 18; else if (e.clientY < r.top + 30) sc.scrollTop -= 18;
+    const [x, y] = at(e), [x0, y0] = drag.p, L = Math.min(x, x0), T2 = Math.min(y, y0), R = Math.max(x, x0), B = Math.max(y, y0);
+    Object.assign(drag.box.style, {left: L + "px", top: T2 + "px", width: R - L + "px", height: B - T2 + "px"});
+    const off = sc.getBoundingClientRect(), hit = [];
+    document.querySelectorAll("#body .card").forEach(c => {
+      const b = c.getBoundingClientRect(), cl = b.left - off.left + sc.scrollLeft, ct = b.top - off.top + sc.scrollTop;
+      if (cl < R && cl + b.width > L && ct < B && ct + b.height > T2) hit.push(c._item.path);
+    });
+    sel = new Set(drag.base); hit.forEach(p => drag.on ? sel.add(p) : sel.delete(p));
+    syncCards(); updateBar();
+  });
+  addEventListener("mouseup", () => {
+    if (!drag) return;
+    if (drag.box){ drag.box.remove(); swallow = true; setTimeout(() => swallow = false) }  // the drag isn't also a click
+    drag = null;
+  });
+  let swallow = false;
+  addEventListener("click", e => { if (swallow){ e.stopPropagation(); swallow = false } }, true);
+}
 
 // ----- full-size viewer for pictures and videos -----
 let vList = [], vAt = 0;

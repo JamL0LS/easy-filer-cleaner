@@ -105,10 +105,10 @@ with tempfile.TemporaryDirectory() as t:
     assert len(efc_app.undo("recycle", [b])["restored"]) == 1 and (d / "b.msi").exists()
     efc_app.settings["ignored"] = [b]
     efc_app.run_scan("downloads", d, 180, 500)
-    assert [Path(i["path"]).name for i in efc_app.state["items"]] == ["a.exe"]
+    assert [Path(i["path"]).name for i in efc_app.state["items"] if not i["isDir"]] == ["a.exe"]
     efc_app.state.update(status="idle", items=[], known={})
     efc_app.load_last_scan()
-    assert efc_app.state["status"] == "done" and len(efc_app.state["items"]) == 1
+    assert efc_app.state["status"] == "done" and [i["name"] for i in efc_app.state["items"] if not i["isDir"]] == ["a.exe"]
     efc_app.settings["ignored"] = []
 print("undo / ignore / last-scan checks passed")
 
@@ -177,3 +177,23 @@ assert efc_app.scan_roots("D:\\") == [Path("D:\\")]
 assert efc_app.scan_roots("C:\\") == [Path.home(), Path(os.environ.get("TEMP", "/tmp"))]
 assert efc_app.scan_roots() == [Path.home(), Path(os.environ.get("TEMP", "/tmp")), Path("D:\\")]
 print("drive pick checks passed")
+
+# Downloads lists folders (unzipped downloads), and Move to… moves files and folders anywhere, undoably
+with tempfile.TemporaryDirectory() as d:
+    dl, dest = Path(d) / "dl", Path(d) / "elsewhere"
+    (dl / "Pack" / "sub").mkdir(parents=True); dest.mkdir()
+    (dl / "Pack" / "sub" / "a.bin").write_bytes(b"x" * 100)
+    (dl / "Pack.zip").write_bytes(b"PK")
+    (dl / efc.SORTED_DIR).mkdir()
+    got = {i["name"]: i for i in efc_app.scan_downloads(dl, 180, 10**9, lambda n, i: None)}
+    assert set(got) == {"Pack", "Pack.zip"}, got
+    f = got["Pack"]
+    assert f["isDir"] and f["size"] == 100 and not f["selected"] and f["category"] == "Folders" and f["preview"] is None
+    assert f["reasons"][0] == "Unzipped from Pack.zip, which is also here", f["reasons"]
+    efc_app.state["known"] = {i["path"]: i for i in got.values()}; efc_app.state["items"] = list(got.values())
+    assert efc_app.act("move", [f["path"]], str(dl / "Pack" / "sub"))["failed"]  # not into itself
+    assert efc_app.act("move", [f["path"]], "relative/path")["failed"]
+    r = efc_app.act("move", [f["path"], str(dl / "Pack.zip")], str(dest))
+    assert len(r["done"]) == 2 and (dest / "Pack" / "sub" / "a.bin").exists() and (dest / "Pack.zip").exists(), r
+    assert len(efc_app.undo("move", r["done"])["restored"]) == 2 and (dl / "Pack" / "sub" / "a.bin").exists()
+print("folder and move checks passed")

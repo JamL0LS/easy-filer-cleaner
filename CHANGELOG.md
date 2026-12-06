@@ -2,6 +2,11 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.14
+- Drag a box with the mouse to select many files at once. Starting the drag on a ticked file unticks instead.
+- New "Move to…" button: moves everything selected to any folder you pick, on any drive, in one go. You can undo it right after.
+- Downloads scans now list folders too, like unzipped downloads, with their full size. A folder that sits next to the .zip it came from says so. Folders are never ticked for you.
+
 ## 1.0.13
 - Fixes updates leaving the app broken ("Failed to load Python DLL") and not reopening: the update now waits until the app has fully closed before installing. Installing while it was still open locked its files, the install failed halfway and Windows couldn't put the old files back.
 - Releases are now tested before they're published: a Windows machine installs the previous version, updates it the way the app does, and checks the app reopens.
