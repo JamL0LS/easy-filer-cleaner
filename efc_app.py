@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.9"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.10"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
@@ -185,25 +185,34 @@ def scan_downloads(folder, age_days, min_bytes, progress):
     return out
 
 
-def scan_roots():
-    roots = [Path.home(), Path(os.environ.get("TEMP", "/tmp"))]
-    if IS_WIN:
-        sysdrive = os.environ.get("SystemDrive", "C:").upper()
-        roots += [Path(f"{d}:\\") for d in string.ascii_uppercase
-                  if f"{d}:" != sysdrive and os.path.isdir(f"{d}:\\")]
+def drives():
+    """Drive letters that exist, like ["C:\\", "D:\\"]."""
+    return [f"{d}:\\" for d in string.ascii_uppercase if os.path.isdir(f"{d}:\\")] if IS_WIN else []
+
+
+def scan_roots(drive=None):
+    """Where a Whole PC scan looks; drive ("D:\\") limits it to one drive."""
+    sysdrive = os.environ.get("SystemDrive", "C:").upper()
+    if drive and drive[:2].upper() != sysdrive:
+        return [Path(drive)]
+    roots = [Path.home(), Path(os.environ.get("TEMP", "/tmp"))]  # on the system drive only these are safe to scan
+    if not drive:
+        roots += [Path(d) for d in drives() if d[:2] != sysdrive]
     return roots
 
 
-def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False):
+def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=None):
     now, out = time.time(), []
     real = lambda p: str(Path(p).resolve())
     temp, downloads = real(os.environ.get("TEMP", "/tmp")), real(efc.default_downloads())
     loose_spots = {real(p) for p in user_folders()}
     packs = [] if include_all else list(efc.modpack_folders())  # a dropped folder: just that folder
+    if drive:
+        packs = [x for x in packs if str(x[-1])[:2].upper() == drive[:2].upper()]
     pack_dirs = {real(p) for *_, p in packs}  # listed whole below; their single files must not be offered
     # Our own walk with os.scandir: on Windows each entry already carries its size and dates,
     # so there is no second lookup per file. Paths stay resolved because we never follow links.
-    stack = [(real(r), real(r).startswith(temp)) for r in roots or scan_roots()]
+    stack = [(real(r), real(r).startswith(temp)) for r in roots or scan_roots(drive)]
     seen = set()
     while stack:
         if state["cancel"]:
@@ -275,9 +284,9 @@ def run_scan(mode, folder, age_days, min_mb):
         elif mode == "folder":
             items = scan_pc(age_days, min_bytes, progress, roots=[folder], include_all=True)
         else:
-            items = scan_pc(age_days, min_bytes, progress)
+            items = scan_pc(age_days, min_bytes, progress, drive=state["folder"])
         items = add_warnings([i for i in items if i["path"] not in ignored])
-        finish(items, mode, time.time(), str(folder) if mode == "folder" else None)
+        finish(items, mode, time.time(), state["folder"])  # the dropped folder or the one drive, else None
         save("last_scan.json", {"items": items, "mode": mode, "at": state["scannedAt"], "folder": state["folder"]})
     except Exception as e:  # show the error in the UI instead of dying silently
         with lock:
@@ -557,7 +566,8 @@ def update_command(dest, old, user_exe, machine_exe):
     needed for later updates), remove the old all-users copy (one admin prompt), and reopen the app."""
     cleanup = f' & (if exist "{user_exe}" msiexec /x {old} /passive)' if old else ""
     reopen = f' & (if exist "{user_exe}" (start "" "{user_exe}") else (start "" "{machine_exe}"))'
-    return f'cmd /c msiexec /i "{dest}" /passive{cleanup}{reopen}'
+    # /lia: a short log with the time of each install step, next to the download, to see what is slow
+    return f'cmd /c msiexec /i "{dest}" /passive /lia "{dest}.log"{cleanup}{reopen}'
 
 
 def install_update():
@@ -680,6 +690,16 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
             return self.send_json(s)
+        if u.path == "/api/drives":
+            sysdrive = os.environ.get("SystemDrive", "C:").upper()
+            out = []
+            for d in drives():
+                try:
+                    du = shutil.disk_usage(d)
+                except OSError:  # empty card reader, disc drive
+                    continue
+                out.append({"drive": d, "system": d[:2] == sysdrive, "free": du.free, "total": du.total})
+            return self.send_json(out)
         if u.path == "/icon.png":
             body = (HERE / "icon_preview.png").read_bytes()
             self.send_response(200)
@@ -753,12 +773,13 @@ class Handler(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         if u.path == "/api/scan":
             mode = data.get("mode") if data.get("mode") in ("downloads", "pc") else "downloads"
-            if not start_scan(mode, int(data.get("ageDays", 180)), int(data.get("minMb", 500))):
+            drive = data.get("drive") if mode == "pc" and data.get("drive") in drives() else None
+            if not start_scan(mode, int(data.get("ageDays", 180)), int(data.get("minMb", 500)), folder=drive):
                 return self.send_json({"error": "already scanning"}, 409)
             return self.send_json({"ok": True})
         if u.path == "/api/rescan":  # same mode and folder as last time
-            if state["mode"] == "folder" and state["folder"]:
-                ok = start_scan("folder", folder=state["folder"])
+            if state["mode"] in ("folder", "pc") and state["folder"]:
+                ok = start_scan(state["mode"], folder=state["folder"])
             else:
                 ok = start_scan(state["mode"] or "downloads")
             return self.send_json({"ok": ok})

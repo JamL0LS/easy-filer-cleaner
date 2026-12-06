@@ -15,6 +15,9 @@
     <!-- Skip the System Restore point (1) and extra disk costing (2). Making the restore point is what
          froze the install and other programs for a while; this small app doesn't need one. -->
     <Property Id="MSIFASTINSTALL" Value="3"/>
+    <!-- Skip Windows' Restart Manager check, which looks at every running program before installing.
+         The app closes itself before an update, so there's nothing for it to find. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable"/>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <!-- Per-user install in %LOCALAPPDATA%\Programs, so installing and updating never needs admin -->

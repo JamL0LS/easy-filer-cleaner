@@ -148,7 +148,7 @@ print("preview checks passed")
 
 # Update command: a typo here would break every future update, so check it exactly
 cmd = efc_app.update_command(r"C:\u\Setup.msi", "{ABC}", r"C:\L\Easy Filer Cleaner.exe", r"C:\P\Easy Filer Cleaner.exe")
-assert cmd == ('cmd /c msiexec /i "C:\\u\\Setup.msi" /passive'
+assert cmd == ('cmd /c msiexec /i "C:\\u\\Setup.msi" /passive /lia "C:\\u\\Setup.msi.log"'
                ' & (if exist "C:\\L\\Easy Filer Cleaner.exe" msiexec /x {ABC} /passive)'
                ' & (if exist "C:\\L\\Easy Filer Cleaner.exe" (start "" "C:\\L\\Easy Filer Cleaner.exe")'
                ' else (start "" "C:\\P\\Easy Filer Cleaner.exe"))'), cmd
@@ -169,3 +169,11 @@ with tempfile.TemporaryDirectory() as d:
     assert efc.steam_libraries(steam) == [steam, Path("D:\\SteamLibrary")], efc.steam_libraries(steam)
     assert efc.steam_libraries(Path(d) / "none") == [Path(d) / "none"]
 print("audit fix checks passed")
+
+# Whole PC, one drive: the system drive keeps the safe spots, another drive is scanned whole
+os.environ["SystemDrive"] = "C:"
+efc_app.drives = lambda: ["C:\\", "D:\\"]
+assert efc_app.scan_roots("D:\\") == [Path("D:\\")]
+assert efc_app.scan_roots("C:\\") == [Path.home(), Path(os.environ.get("TEMP", "/tmp"))]
+assert efc_app.scan_roots() == [Path.home(), Path(os.environ.get("TEMP", "/tmp")), Path("D:\\")]
+print("drive pick checks passed")

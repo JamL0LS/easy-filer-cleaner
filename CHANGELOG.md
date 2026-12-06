@@ -2,6 +2,11 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.10
+- Whole PC is now a drop-down: scan all drives, or just one drive at a time.
+- Updates should install faster: the installer no longer checks every running program for files in use before installing.
+- Each update now writes a short install log next to the download, to find any step that is still slow.
+
 ## 1.0.9
 - Safer "Open in its app": scripts and other text files open in Notepad instead of running.
 - Finds Steam Workshop addons and shader caches in Steam libraries on other drives.
