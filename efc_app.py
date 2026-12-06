@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.6"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.7"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
@@ -523,6 +523,25 @@ def check_update():
             "msi": msi and {"url": msi["browser_download_url"], "size": msi["size"], "name": msi["name"]}}
 
 
+UPGRADE_CODE = "{74ECCD0B-DC6F-4A68-B03A-A151409473A5}"  # installer.wxs UpgradeCode
+USER_EXE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Programs" / "Easy Filer Cleaner" / "Easy Filer Cleaner.exe"
+MACHINE_EXE = Path(os.environ.get("ProgramW6432", os.environ.get("ProgramFiles", r"C:\Program Files"))) / "Easy Filer Cleaner" / "Easy Filer Cleaner.exe"
+
+
+def machine_product_code():
+    """Product code of an all-users (Program Files) install of this app, if there is one."""
+    if not IS_WIN:
+        return None
+    from ctypes import wintypes
+    msi, code, i = ctypes.windll.msi, ctypes.create_unicode_buffer(39), 0
+    while msi.MsiEnumRelatedProductsW(UPGRADE_CODE, 0, i, code) == 0:
+        kind, n = ctypes.create_unicode_buffer(8), wintypes.DWORD(8)
+        if msi.MsiGetProductInfoW(code.value, "AssignmentType", kind, ctypes.byref(n)) == 0 and kind.value == "1":
+            return code.value
+        i += 1
+    return None
+
+
 def install_update():
     """Download the newer .msi, run it, and close so Windows can replace this exe. Runs in a thread."""
     try:
@@ -546,13 +565,17 @@ def install_update():
             raise RuntimeError("The download was cut off. Try again.")
         upd["status"] = "installing"
         if IS_WIN:
-            installed = Path(os.environ.get("ProgramW6432", os.environ.get("ProgramFiles", r"C:\Program Files"))) / "Easy Filer Cleaner" / "Easy Filer Cleaner.exe"
-            # /passive: progress bar only. Reopen the app once the installer is done.
+            user_exe, machine_exe = USER_EXE, MACHINE_EXE
+            # /passive: progress bar only. Then, if this update moved the app to a per-user install (no admin
+            # needed for later updates), remove the old all-users copy (one admin prompt), and reopen the app.
+            old = machine_product_code()
+            cleanup = f' & (if exist "{user_exe}" msiexec /x {old} /passive)' if old else ""
+            reopen = f' & (if exist "{user_exe}" (start "" "{user_exe}") else (start "" "{machine_exe}"))'
             # Without this the reopened app inherits our PyInstaller variables and looks for this copy's
             # temp folder (gone once we exit): "Failed to load Python DLL ... _MEI...\python313.dll".
             env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEI", "_PYI"))}
             env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-            subprocess.Popen(f'cmd /c msiexec /i "{dest}" /passive && start "" "{installed}"', creationflags=0x08000000, env=env)
+            subprocess.Popen(f'cmd /c msiexec /i "{dest}" /passive{cleanup}{reopen}', creationflags=0x08000000, env=env)
             threading.Timer(1.5, lambda: os._exit(0)).start()  # let go of this exe so the installer can replace it
     except Exception as e:  # anything here must reach the page, not kill the thread silently
         upd.update(status="error", error=str(e))
@@ -798,6 +821,8 @@ def main():
     if "--remind" in sys.argv:
         return remind()
     load_last_scan()
+    if settings["reminder"] and getattr(sys, "frozen", False):
+        set_reminder(True)  # keep the weekly task pointing at this exe, which moves when the install does
     srv = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("EFC_PORT", 0))), Handler)
     url = f"http://127.0.0.1:{srv.server_address[1]}/?t={TOKEN}"
     if os.environ.get("EFC_NO_BROWSER"):  # for tests

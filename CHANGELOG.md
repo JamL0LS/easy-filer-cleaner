@@ -2,6 +2,11 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.7
+- Publisher shows as JamLOLS in Windows' Apps list.
+- Gets ready for 1.0.8, which installs just for you so updates stop asking for admin.
+- The weekly reminder follows the app if its install folder changes.
+
 ## 1.0.6
 - Open PDFs right in the app.
 - Peek at text and code files (.txt, .log, .json, .py, .md and more).

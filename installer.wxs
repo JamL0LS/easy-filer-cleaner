@@ -3,7 +3,7 @@
      wixl -a x64 -D Version=1.0.4 -D ExePath=dist/EasyFilerCleaner.exe -o EasyFilerCleaner.msi installer.wxs
      Keep UpgradeCode the same forever, and raise Version for each release, so a new MSI replaces the old one. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Easy Filer Cleaner" Language="1033" Version="$(var.Version)" Manufacturer="Easy Filer Cleaner"
+  <Product Id="*" Name="Easy Filer Cleaner" Language="1033" Version="$(var.Version)" Manufacturer="JamLOLS"
            UpgradeCode="74eccd0b-dc6f-4a68-b03a-a151409473a5">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description="Easy Filer Cleaner installer" Comments="Sorts and cleans up loose files"/>
