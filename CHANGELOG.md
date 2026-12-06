@@ -2,6 +2,9 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.6
+- Fixed the "Failed to load Python DLL" error when the app reopened itself after an update.
+
 ## 1.0.5
 - "Check now" button for updates in Settings, which also shows the version you have.
 - Reinstalling the same version replaces it instead of adding a second copy.

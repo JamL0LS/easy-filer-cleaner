@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.5"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.6"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
@@ -501,7 +501,11 @@ def install_update():
         if IS_WIN:
             installed = Path(os.environ.get("ProgramW6432", os.environ.get("ProgramFiles", r"C:\Program Files"))) / "Easy Filer Cleaner" / "Easy Filer Cleaner.exe"
             # /passive: progress bar only. Reopen the app once the installer is done.
-            subprocess.Popen(f'cmd /c msiexec /i "{dest}" /passive && start "" "{installed}"', creationflags=0x08000000)
+            # Without this the reopened app inherits our PyInstaller variables and looks for this copy's
+            # temp folder (gone once we exit): "Failed to load Python DLL ... _MEI...\python313.dll".
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEI", "_PYI"))}
+            env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+            subprocess.Popen(f'cmd /c msiexec /i "{dest}" /passive && start "" "{installed}"', creationflags=0x08000000, env=env)
             threading.Timer(1.5, lambda: os._exit(0)).start()  # let go of this exe so the installer can replace it
     except Exception as e:  # anything here must reach the page, not kill the thread silently
         upd.update(status="error", error=str(e))
