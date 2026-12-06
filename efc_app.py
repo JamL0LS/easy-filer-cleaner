@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.7"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.8"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)

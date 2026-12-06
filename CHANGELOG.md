@@ -2,6 +2,10 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.8
+- Installs just for you, in your own AppData folder, so installing and updating no longer ask for admin.
+- Updating from an older version removes the old all-users copy for you (this asks for admin one last time).
+
 ## 1.0.7
 - Publisher shows as JamLOLS in Windows' Apps list.
 - Gets ready for 1.0.8, which installs just for you so updates stop asking for admin.

@@ -12,7 +12,7 @@ A Windows app that tidies your Downloads folder and finds space hogs you forgot 
 
 ## Install
 
-Download the latest `.msi` from [Releases](../../releases) and run it.
+Download the latest `.msi` from [Releases](../../releases) and run it. It installs just for you (no admin needed), and the app updates itself after that.
 
 ## Run from source
 

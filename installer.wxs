@@ -5,7 +5,7 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Easy Filer Cleaner" Language="1033" Version="$(var.Version)" Manufacturer="JamLOLS"
            UpgradeCode="74eccd0b-dc6f-4a68-b03a-a151409473a5">
-    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
              Description="Easy Filer Cleaner installer" Comments="Sorts and cleans up loose files"/>
     <Media Id="1" Cabinet="app.cab" EmbedCab="yes"/>
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Easy Filer Cleaner is already installed."/>
@@ -17,11 +17,16 @@
     <Property Id="MSIFASTINSTALL" Value="3"/>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
-      <Directory Id="ProgramFiles64Folder">
-        <Directory Id="INSTALLDIR" Name="EASYFC|Easy Filer Cleaner">
-          <Component Id="MainExe" Guid="1311b456-b1b4-4c9b-84d6-04d8273f841e" Win64="yes">
-            <File Id="AppExe" Name="EASYFC.EXE|Easy Filer Cleaner.exe" Source="$(var.ExePath)" KeyPath="yes"/>
-          </Component>
+      <!-- Per-user install in %LOCALAPPDATA%\Programs, so installing and updating never needs admin -->
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="EASYFC|Easy Filer Cleaner">
+            <Component Id="MainExe" Guid="954c6b3a-51a9-4f89-8c19-ea09ec66b71b" Win64="yes">
+              <File Id="AppExe" Name="EASYFC.EXE|Easy Filer Cleaner.exe" Source="$(var.ExePath)"/>
+              <RemoveFolder Id="RemoveInstallDir" On="uninstall"/>
+              <RegistryValue Root="HKCU" Key="Software\Easy Filer Cleaner" Name="exe" Type="integer" Value="1" KeyPath="yes"/>
+            </Component>
+          </Directory>
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder"/>
@@ -29,12 +34,12 @@
     </Directory>
 
     <DirectoryRef Id="TARGETDIR">
-      <Component Id="Shortcuts" Guid="e97a8885-f229-4a5d-82ae-5e2370938106" Win64="yes">
+      <Component Id="Shortcuts" Guid="eb2c7348-ae2c-42ef-961b-22f30200515f" Win64="yes">
         <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="EASYFC.LNK|Easy Filer Cleaner.lnk"
                   Target="[INSTALLDIR]Easy Filer Cleaner.exe" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
         <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="EASYFC.LNK|Easy Filer Cleaner.lnk"
                   Target="[INSTALLDIR]Easy Filer Cleaner.exe" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
-        <RegistryValue Root="HKLM" Key="Software\Easy Filer Cleaner" Name="installed" Type="integer" Value="1" KeyPath="yes"/>
+        <RegistryValue Root="HKCU" Key="Software\Easy Filer Cleaner" Name="installed" Type="integer" Value="1" KeyPath="yes"/>
       </Component>
     </DirectoryRef>
 
