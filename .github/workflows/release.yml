@@ -47,8 +47,12 @@ jobs:
           path: dist/app
       - run: sudo apt-get update && sudo apt-get install -y wixl
       - name: Build the .msi
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           v=$(python3 -c "import re; print(re.search(r'VERSION = \"(.+?)\"', open('efc_app.py').read())[1])")
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$v" --silent 2>/dev/null; then
+            echo "::error::$v is already released. Nothing new to publish: wait for the next version."; exit 1; fi
           python3 files_wxs.py dist/app > files.wxs
           wixl -a x64 -D Version="$v" -o "Easy Filer Cleaner Setup $v.msi" installer.wxs files.wxs
           awk -v v="$v" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
