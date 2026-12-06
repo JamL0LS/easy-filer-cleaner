@@ -147,11 +147,12 @@ with tempfile.TemporaryDirectory() as d:
 print("preview checks passed")
 
 # Update command: a typo here would break every future update, so check it exactly
-cmd = efc_app.update_command(r"C:\u\Setup.msi", "{ABC}", r"C:\L\Easy Filer Cleaner.exe")
-assert cmd == ('cmd /c start "" /wait msiexec /i "C:\\u\\Setup.msi" /passive /lia "C:\\u\\Setup.msi.log"'
+cmd = efc_app.update_command(r"C:\u\Setup.msi", "{ABC}", r"C:\L\Easy Filer Cleaner.exe", 42)
+assert cmd == ('cmd /c powershell -NoProfile -Command "Wait-Process -Id 42 -ErrorAction SilentlyContinue"'
+               ' & start "" /wait msiexec /i "C:\\u\\Setup.msi" /passive /lia "C:\\u\\Setup.msi.log"'
                ' & (if exist "C:\\L\\Easy Filer Cleaner.exe" start "" /wait msiexec /x {ABC} /passive)'
                ' & start "" "C:\\L\\Easy Filer Cleaner.exe"'), cmd
-assert "msiexec /x" not in efc_app.update_command("d.msi", None, "u.exe")
+assert "msiexec /x" not in efc_app.update_command("d.msi", None, "u.exe", 1)
 
 # Recycle Bin $I records, both formats
 p = "C:\\Users\\A\\Downloads\\x.zip"

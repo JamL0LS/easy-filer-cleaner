@@ -2,6 +2,10 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.13
+- Fixes updates leaving the app broken ("Failed to load Python DLL") and not reopening: the update now waits until the app has fully closed before installing. Installing while it was still open locked its files, the install failed halfway and Windows couldn't put the old files back.
+- Releases are now tested before they're published: a Windows machine installs the previous version, updates it the way the app does, and checks the app reopens.
+
 ## 1.0.12
 - Really fixes "Failed to load Python DLL" after updating: the installer now copies every file, including the Python DLLs it kept skipping.
 - After an update the app reopens from its own folder and waits for the install to finish first, instead of sometimes looking for the old Program Files copy.

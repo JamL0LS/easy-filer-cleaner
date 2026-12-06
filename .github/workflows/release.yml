@@ -65,6 +65,10 @@ jobs:
     needs: msi
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - uses: actions/download-artifact@v4
         with:
           name: msi
@@ -73,32 +77,38 @@ jobs:
         with:
           name: app
           path: app
-      - name: Install the last release, update to this one, check every file is there and the app starts
+      - name: Install the last release, update to this one the way the app does, check every file is there and it reopens
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = "Stop"
           $dir = "$env:LOCALAPPDATA\Programs\Easy Filer Cleaner"
-          function Run-Msi($a, $log) {
-            $p = Start-Process msiexec -ArgumentList "$a /qn /l*v `"$log`"" -Wait -PassThru
-            if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60; throw "msiexec $a failed: $($p.ExitCode)" }
-          }
+          $exe = "$dir\Easy Filer Cleaner.exe"
           $old = (gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq '.assets[] | select(.name | endswith(".msi")) | .browser_download_url')
           Invoke-WebRequest $old -OutFile old.msi
-          Run-Msi '/i old.msi' install-old.log
-          if (-not (Test-Path "$dir\_internal\python313.dll")) { throw "the last release didn't install" }
+          $p = Start-Process msiexec -ArgumentList '/i old.msi /qn /l*v install-old.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\_internal\python313.dll")) { throw "the last release didn't install: $($p.ExitCode)" }
+          # Same as a real update: the old app is open, runs the command this version builds, then exits.
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 5
           $new = (Get-ChildItem new\*.msi).FullName
-          Run-Msi "/i `"$new`"" upgrade.log
+          $cmd = python -c "import sys, efc_app; print(efc_app.update_command(sys.argv[1], None, sys.argv[2], int(sys.argv[3])))" $new $exe $app.Id
+          Start-Process cmd.exe -ArgumentList $cmd.Substring(4) -WindowStyle Hidden
+          Start-Sleep 2
+          Stop-Process -Id $app.Id -ErrorAction SilentlyContinue
+          $log = "$new.log"
+          for ($i = 0; $i -lt 300 -and -not ((Test-Path $log) -and (Select-String $log -Pattern "success or error status" -Quiet)); $i++) { Start-Sleep 1 }
+          Copy-Item $log upgrade.log -ErrorAction SilentlyContinue
+          if (-not (Select-String $log -Pattern "success or error status: 0" -Quiet)) { throw "the update didn't install cleanly" }
           $want = Get-ChildItem app -Recurse -File | ForEach-Object { $_.FullName.Substring((Resolve-Path app).Path.Length) }
           $missing = $want | Where-Object { -not (Test-Path "$dir$_") }
-          if ($missing) { Select-String upgrade.log -Pattern "python313|Disallowing|Overwrite" | Select-Object -First 40; throw "missing after update: $($missing -join ', ')" }
-          $app = Start-Process "$dir\Easy Filer Cleaner.exe" -PassThru
+          if ($missing) { throw "missing after update: $($missing -join ', ')" }
           Start-Sleep 10
-          $mods = (Get-Process -Id $app.Id).Modules.ModuleName
-          Stop-Process -Id $app.Id
-          if ($mods -notcontains "python313.dll") { throw "the app started but didn't load Python" }
-          Write-Host "Update from the last release works: $($want.Count) files, app starts"
+          $re = Get-Process "Easy Filer Cleaner" -ErrorAction SilentlyContinue | Where-Object { $_.Modules.ModuleName -contains "python313.dll" }
+          if (-not $re) { throw "the app didn't reopen after the update" }
+          $re | Stop-Process
+          Write-Host "Update from the last release works: $($want.Count) files, app reopened"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
