@@ -2,6 +2,12 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.4
+- Listen to music and sound files: click one to play it in the viewer.
+- New format filter next to the sort menu, to show only .pdf, only .mp3, or any other format.
+- Calmer, plainer look: no glowing gradients or confetti, smaller corners, softer colors. Every feature is still there.
+- The installer no longer makes a System Restore point, which was freezing the install and other programs.
+
 ## 1.0.3
 - Click a picture or video to open it full size. Videos play with sound, arrow keys move between files, and you can select or keep it right there.
 - New "Empty Recycle Bin" button at the top, so the whole cleanup happens in the app. It asks first, because emptying can't be undone.

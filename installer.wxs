@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Windows installer for Easy Filer Cleaner. Build (Linux, msitools):
-     wixl -a x64 -D Version=1.0.2 -D ExePath=dist/EasyFilerCleaner.exe -o EasyFilerCleaner.msi installer.wxs
+     wixl -a x64 -D Version=1.0.4 -D ExePath=dist/EasyFilerCleaner.exe -o EasyFilerCleaner.msi installer.wxs
      Keep UpgradeCode the same forever, and raise Version for each release, so a new MSI replaces the old one. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Easy Filer Cleaner" Language="1033" Version="$(var.Version)" Manufacturer="Easy Filer Cleaner"
@@ -12,6 +12,9 @@
 
     <Icon Id="AppIcon" SourceFile="icon.ico"/>
     <Property Id="ARPPRODUCTICON" Value="AppIcon"/>
+    <!-- Skip the System Restore point (1) and extra disk costing (2). Making the restore point is what
+         froze the install and other programs for a while; this small app doesn't need one. -->
+    <Property Id="MSIFASTINSTALL" Value="3"/>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">

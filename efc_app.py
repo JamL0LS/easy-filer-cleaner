@@ -10,13 +10,14 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.3"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.4"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
 IS_WIN = os.name == "nt"
 PREVIEW_IMG = {"jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "ico", "avif"}
 PREVIEW_VID = {"mp4", "webm", "m4v", "mov"}
+PREVIEW_AUD = {"mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba"}  # what WebView2 can play
 SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin",
              "system volume information", "appdata", "node_modules", ".git", "steamapps",
              "recovery", "$windows.~bt", "$windows.~ws", "onedrivetemp"}
@@ -71,7 +72,7 @@ def item_for(path, st, reasons, select, is_dir=False, size=None):
         "size": st.st_size if size is None else size, "category": cat, "format": fmt,
         "modified": st.st_mtime, "opened": st.st_atime, "created": st.st_ctime,
         "reasons": reasons, "selected": select, "warn": False, "isDir": is_dir,
-        "preview": "img" if ext in PREVIEW_IMG else "video" if ext in PREVIEW_VID else None,
+        "preview": "img" if ext in PREVIEW_IMG else "video" if ext in PREVIEW_VID else "audio" if ext in PREVIEW_AUD else None,
     }
 
 
@@ -623,7 +624,7 @@ class Handler(BaseHTTPRequestHandler):
         with f:
             start, end = 0, size - 1
             rng = self.headers.get("Range", "")
-            if rng.startswith("bytes="):  # videos need ranges to load their preview frame
+            if rng.startswith("bytes="):  # videos and songs need ranges to seek
                 a, _, b = rng[6:].split(",")[0].partition("-")
                 start = int(a) if a else max(0, size - int(b or 0))
                 end = min(int(b), size - 1) if a and b else size - 1
