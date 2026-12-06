@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Easy Filer Cleaner</title>
+<style>
+:root{
+  --bg:#060607; --panel:#0e0e10; --card:#131316; --card2:#18181c; --line:#232328; --line2:#2e2e35;
+  --text:#ececf1; --dim:#9a9aa6; --faint:#62626d; --thumb:#0b0b0d; --glass:#121215ee; --hover:#202026;
+  --accent:#8b7bff; --accent2:#5ad1ff; --danger:#ff5a6e; --warn:#ffb547; --ok:#45d39a;
+  --r:14px; --ease:cubic-bezier(.2,.8,.2,1);
+}
+[data-theme=light]{
+  --bg:#f4f4f7; --panel:#ffffff; --card:#ffffff; --card2:#f0f0f4; --line:#e3e3ea; --line2:#d3d3dc;
+  --text:#16161c; --dim:#5d5d6b; --faint:#8d8d9a; --thumb:#ececf1; --glass:#ffffffee; --hover:#e8e8ee;
+  --accent:#6a5cff; --accent2:#1f9fd6; --warn:#b86e00; --ok:#1f9d6b; --danger:#e03a52;
+}
+/* Light mode: the neon category colours are darkened for text and softened for backgrounds */
+[data-theme=light] .badge{color:color-mix(in srgb,var(--c) 55%,#000);background:color-mix(in srgb,var(--c) 14%,#fff);border-color:color-mix(in srgb,var(--c) 45%,#fff)}
+[data-theme=light] .flag{background:#ffffffee;box-shadow:0 1px 3px #0001}
+[data-theme=light] .flag.s{color:#0a6f9e;border-color:#0a6f9e40}
+[data-theme=light] .flag.w{color:var(--warn);border-color:#b86e0040}
+[data-theme=light] .check{background:#fff;border-color:#b9b9c6}
+[data-theme=light] .card:hover{box-shadow:0 10px 26px #1a1a3315}
+[data-theme=light] .card.sel{box-shadow:0 0 0 1px #e03a5255,0 10px 26px #e03a5218}
+[data-theme=light] .disk .barline{background:#e6e6ee}
+[data-theme=light] .tip,[data-theme=light] .bar,[data-theme=light] .pop,[data-theme=light] .toast{box-shadow:0 16px 40px #1a1a3322}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font:14px/1.45 "Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line2);border-radius:10px;border:2px solid var(--bg)}
+
+.app{display:grid;grid-template-rows:auto 1fr;height:100vh}
+header{display:flex;align-items:center;gap:18px;padding:14px 22px;border-bottom:1px solid var(--line);background:var(--panel);position:relative;z-index:5}
+.logo{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:.2px;font-size:15px;white-space:nowrap}
+.logo img{width:28px;height:28px;filter:drop-shadow(0 0 10px #8b7bff55)}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:3px;position:relative}
+.seg button{position:relative;z-index:1;padding:7px 16px;border-radius:9px;color:var(--dim);transition:color .25s}
+.seg button[aria-pressed=true]{color:var(--text)}
+.seg .pill{position:absolute;top:3px;bottom:3px;border-radius:9px;background:var(--card2);border:1px solid var(--line2);transition:left .35s var(--ease),width .35s var(--ease)}
+.opts{display:flex;gap:10px;margin-left:auto;align-items:center}
+.opt{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:5px 10px}
+.opt input{width:54px;background:transparent;border:0;color:var(--text);text-align:right;outline:none}
+.btn{padding:9px 16px;border-radius:11px;background:var(--card2);border:1px solid var(--line2);transition:transform .15s var(--ease),background .2s,border-color .2s;white-space:nowrap}
+.btn:hover{background:var(--hover)}.btn:active{transform:scale(.97)}
+.btn.primary{background:linear-gradient(135deg,var(--accent),#6a5cff);border-color:transparent;color:#fff;font-weight:600;box-shadow:0 6px 24px #6a5cff40}
+.btn.primary:hover{filter:brightness(1.1)}
+.btn.danger{background:linear-gradient(135deg,#ff5a6e,#e0405a);border-color:transparent;color:#fff;font-weight:600;box-shadow:0 6px 24px #ff5a6e33}
+.btn.small{padding:5px 10px;font-size:12.5px;border-radius:9px}
+.btn.on{border-color:var(--accent);color:var(--accent)}
+.btn:disabled{opacity:.45;pointer-events:none}
+.icon-btn{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;border:1px solid var(--line2);background:var(--card2);transition:background .2s,transform .3s var(--ease)}
+.icon-btn:hover{background:var(--hover);transform:rotate(30deg)}
+
+main{display:grid;grid-template-columns:250px 1fr;min-height:0}
+aside{border-right:1px solid var(--line);padding:16px 12px;overflow:auto;background:var(--panel)}
+aside h4{margin:14px 10px 8px;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--faint);font-weight:600}
+.cat{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:10px;color:var(--dim);text-align:left;transition:background .2s,color .2s}
+.cat:hover{background:var(--card2);color:var(--text)}
+.cat.on{background:var(--card2);color:var(--text);box-shadow:inset 0 0 0 1px var(--line2)}
+.cat .dot{width:8px;height:8px;border-radius:50%;flex:none}
+.cat .n{margin-left:auto;font-size:12px;color:var(--faint);text-align:right;white-space:nowrap}
+.summary{margin:4px 6px 10px;padding:14px;border-radius:var(--r);background:var(--card2);border:1px solid var(--line)}
+.summary b{font-size:22px;display:block;letter-spacing:-.3px}
+.summary span{color:var(--dim);font-size:12.5px;display:block}
+.summary .last{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--faint)}
+.summary .last button{color:var(--accent);font-weight:600;font-size:12px}
+
+.content{display:flex;flex-direction:column;min-height:0;position:relative}
+.toolbar{display:flex;gap:10px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line)}
+.search{flex:1;max-width:340px;display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:7px 12px;transition:border-color .2s}
+.search:focus-within{border-color:var(--accent)}
+.search input{flex:1;background:none;border:0;outline:none}
+select{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:7px 10px}
+.tb-note{color:var(--faint);font-size:12.5px;margin-left:auto;white-space:nowrap}
+.scroll{flex:1;overflow:auto;padding:18px 20px 120px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+
+.disk{margin-bottom:18px;padding:14px 16px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);animation:rise .5s var(--ease) both}
+.disk .top{display:flex;justify-content:space-between;font-size:13px;color:var(--dim);margin-bottom:10px}
+.disk .top b{color:var(--text)}
+.disk .barline{display:flex;height:14px;border-radius:8px;overflow:hidden;background:var(--card2)}
+.disk .barline button{height:100%;transition:filter .2s,flex-grow .8s var(--ease);min-width:3px}
+.disk .barline button:hover{filter:brightness(1.25)}
+.disk .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12px;color:var(--dim)}
+.disk .legend span{display:flex;align-items:center;gap:6px}.disk .legend i{width:8px;height:8px;border-radius:50%}
+
+.group{margin-bottom:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);overflow:hidden;animation:rise .4s var(--ease) both}
+.ghead{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;text-align:left}
+.ghead:hover{background:var(--card2)}
+.ghead .chev{transition:transform .3s var(--ease);color:var(--dim)}
+.group.open .chev{transform:rotate(90deg)}
+.ghead .gname{font-weight:600}.ghead .gmeta{color:var(--dim);font-size:12.5px;margin-left:auto}
+.gbody{display:none;padding:0 14px 14px}.group.open .gbody{display:block}
+.gcheck{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--line2);display:grid;place-items:center;flex:none}
+.gcheck.all{background:var(--danger);border-color:var(--danger)}.gcheck.some{background:#ff5a6e66;border-color:var(--danger)}
+
+.card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;cursor:pointer;user-select:none;
+  transition:transform .25s var(--ease),border-color .25s,box-shadow .25s;animation:rise .45s var(--ease) both;content-visibility:auto;contain-intrinsic-size:270px}
+@keyframes rise{from{opacity:0;transform:translateY(10px) scale(.98)}}
+.card:hover{transform:translateY(-3px);border-color:var(--line2);box-shadow:0 12px 30px #0006}
+.card.sel{border-color:#ff5a6e88;box-shadow:0 0 0 1px #ff5a6e55,0 10px 30px #ff5a6e14}
+.card.sel .thumb::after{opacity:1}
+.thumb{height:128px;background:var(--thumb);display:grid;place-items:center;position:relative;overflow:hidden}
+.thumb::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#ff5a6e22,transparent 60%);opacity:0;transition:opacity .25s}
+.thumb img,.thumb video{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .4s,transform .5s var(--ease)}
+.thumb img.ld,.thumb video.ld{opacity:1}
+.thumb.has .badge{display:none}
+.card:hover .thumb img,.card:hover .thumb video{transform:scale(1.05)}
+.badge{font-weight:700;font-size:15px;letter-spacing:.5px;padding:10px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--c) 35%,transparent);color:var(--c);background:#0003;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:absolute}
+.check{position:absolute;top:10px;left:10px;width:22px;height:22px;border-radius:7px;border:1.5px solid #ffffff88;background:#000a;display:grid;place-items:center;z-index:2;transition:background .2s,border-color .2s,transform .2s var(--ease)}
+.check svg,.gcheck svg{width:13px;height:13px;stroke:#fff;stroke-width:3;fill:none;stroke-dasharray:20;stroke-dashoffset:20;transition:stroke-dashoffset .25s .05s}
+.gcheck.all svg{stroke-dashoffset:0}
+.card.sel .check{background:var(--danger);border-color:var(--danger);transform:scale(1.08)}
+.card.sel .check svg{stroke-dashoffset:0}
+.flag{position:absolute;top:10px;right:10px;z-index:2;font-size:11px;font-weight:600;padding:3px 8px;border-radius:20px;background:#000b;backdrop-filter:blur(6px);max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flag.w{color:var(--warn);border:1px solid #ffb54755}
+.flag.s{color:var(--accent2);border:1px solid #5ad1ff44}
+.meta{padding:10px 12px 12px}
+.name{font-weight:560;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{display:flex;justify-content:space-between;gap:8px;color:var(--dim);font-size:12px;margin-top:3px;white-space:nowrap}
+.sub span:last-child{overflow:hidden;text-overflow:ellipsis}
+.why{font-size:12px;color:var(--accent);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.why.w{color:var(--warn)}
+.loc{display:flex;align-items:center;gap:5px;color:var(--faint);font-size:11.5px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hov{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;opacity:0;transform:translateY(4px);transition:.2s var(--ease)}
+.card:hover .hov,.card:focus-within .hov{opacity:1;transform:none}
+.hov button{font-size:11px;padding:4px 7px;white-space:nowrap;border-radius:8px;background:var(--card2);border:1px solid var(--line2)}
+.hov button:hover{background:var(--hover)}
+
+.tip{position:fixed;z-index:50;width:340px;background:var(--glass);border:1px solid var(--line2);border-radius:14px;padding:14px 16px;box-shadow:0 20px 50px #0008;backdrop-filter:blur(10px);pointer-events:none;opacity:0;transform:translateY(6px) scale(.98);transition:opacity .2s,transform .2s var(--ease)}
+.tip.on{opacity:1;transform:none}
+.tip h5{margin:0 0 8px;font-size:14px;word-break:break-all}
+.tip dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:12.5px}
+.tip dt{color:var(--faint)}.tip dd{margin:0;word-break:break-all}
+.tip ul{margin:10px 0 0;padding:0;list-style:none;font-size:12.5px}
+.tip li{padding:4px 0 4px 14px;position:relative;color:var(--dim)}
+.tip li::before{content:"";position:absolute;left:0;top:11px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.tip li.w{color:var(--warn)}.tip li.w::before{background:var(--warn)}
+
+.bar{position:absolute;left:50%;bottom:20px;transform:translate(-50%,140%);display:flex;gap:10px;align-items:center;padding:10px 10px 10px 18px;background:var(--glass);border:1px solid var(--line2);border-radius:16px;box-shadow:0 20px 50px #0008;backdrop-filter:blur(12px);transition:transform .45s var(--ease);z-index:6;white-space:nowrap}
+.bar.on{transform:translate(-50%,0)}
+.bar .count{margin-right:8px}.bar .count b{font-size:16px}
+.bar .count span{color:var(--dim);margin-left:6px;font-variant-numeric:tabular-nums}
+
+.scanbar{display:flex;align-items:center;gap:14px;padding:12px 16px;margin-bottom:16px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);animation:rise .4s var(--ease) both}
+.scanbar .orb{width:28px;height:28px;margin:0;flex:none}
+.scanbar .prog{flex:1;width:auto;margin:0}
+.scanbar .txt{white-space:nowrap;color:var(--dim);font-variant-numeric:tabular-nums}
+
+.center{display:grid;place-items:center;height:100%;text-align:center;padding:40px}
+.hero h1{font-size:30px;letter-spacing:-.6px;margin:22px 0 8px;font-weight:650}
+.hero p{color:var(--dim);max-width:480px;margin:0 auto 22px}
+.orb{width:120px;height:120px;border-radius:50%;margin:0 auto;background:radial-gradient(circle at 30% 30%,#b3a8ff,#6a5cff 45%,#1c1640 75%);box-shadow:0 0 60px #6a5cff66,inset 0 0 30px #fff2;animation:float 6s ease-in-out infinite;will-change:transform}
+@keyframes float{50%{transform:translateY(-10px) scale(1.03)}}
+.orb.busy{animation:float 1.6s ease-in-out infinite}
+.scanbar .orb{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(.8)}}
+.prog{width:360px;height:6px;border-radius:6px;background:var(--card2);overflow:hidden;margin:22px auto 10px}
+.prog i{display:block;height:100%;width:40%;border-radius:6px;background:linear-gradient(90deg,var(--accent),var(--accent2));animation:slide 1.3s ease-in-out infinite}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+.muted{color:var(--dim)}
+
+.modal-bg{position:fixed;inset:0;background:#000a;backdrop-filter:blur(4px);display:grid;place-items:center;z-index:60;opacity:0;pointer-events:none;transition:opacity .25s}
+.modal-bg.on{opacity:1;pointer-events:auto}
+.modal{width:min(560px,92vw);background:var(--panel);border:1px solid var(--line2);border-radius:18px;padding:22px;transform:scale(.95) translateY(10px);transition:transform .35s var(--ease)}
+.modal-bg.on .modal{transform:none}
+.modal h3{margin:0 0 6px;font-size:18px}
+.modal .list{max-height:260px;overflow:auto;margin:14px 0;border:1px solid var(--line);border-radius:12px}
+.modal .list div{display:flex;justify-content:space-between;gap:10px;padding:7px 12px;border-bottom:1px solid var(--line);font-size:13px}
+.modal .list div span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.modal .list div span:last-child{color:var(--dim);flex:none}
+.modal .acts{display:flex;justify-content:flex-end;gap:10px}
+.mprog{display:none;margin:14px 0}.modal.busy .mprog{display:block}.modal.busy .list,.modal.busy .acts{display:none}
+.mprog .track{height:8px;border-radius:8px;background:var(--card2);overflow:hidden;margin-bottom:8px}
+.mprog i{display:block;height:100%;width:0;border-radius:8px;background:linear-gradient(90deg,var(--danger),#ff8a9a);transition:width .3s var(--ease)}
+
+.toasts{position:fixed;right:20px;top:76px;display:flex;flex-direction:column;gap:8px;z-index:70}
+.toast{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line2);border-left:3px solid var(--ok);padding:10px 14px;border-radius:12px;box-shadow:0 10px 30px #0006;animation:tin .4s var(--ease) both;max-width:380px}
+.toast.err{border-left-color:var(--danger)}
+.toast button{color:var(--accent);font-weight:700;margin-left:auto}
+.toast .time{position:absolute;left:0;bottom:0;height:2px;background:var(--accent);animation:shrink linear forwards}
+@keyframes shrink{from{width:100%}to{width:0}}
+@keyframes tin{from{opacity:0;transform:translateX(20px)}}
+.card.gone{animation:out .35s var(--ease) forwards}
+@keyframes out{to{opacity:0;transform:scale(.9)}}
+
+/* settings popover */
+.pop{position:absolute;right:22px;top:64px;width:300px;background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:8px;box-shadow:0 20px 50px #0008;z-index:40;opacity:0;transform:translateY(-6px) scale(.98);pointer-events:none;transition:.2s var(--ease)}
+.pop.on{opacity:1;transform:none;pointer-events:auto}
+.prow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px}
+.prow:hover{background:var(--card2)}
+.prow small{display:block;color:var(--faint);font-size:11.5px}
+.sw{width:38px;height:22px;border-radius:20px;background:var(--line2);position:relative;flex:none;transition:background .25s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .25s var(--ease)}
+.sw[aria-checked=true]{background:var(--accent)}.sw[aria-checked=true]::after{transform:translateX(16px)}
+
+/* freed-space celebration */
+.freed{position:fixed;inset:0;display:grid;place-items:center;z-index:80;pointer-events:none;opacity:0;transition:opacity .3s}
+.freed.on{opacity:1;pointer-events:auto}
+.freed .box{text-align:center;padding:34px 46px;border-radius:24px;background:var(--glass);border:1px solid var(--line2);box-shadow:0 30px 80px #000a;backdrop-filter:blur(14px);transform:scale(.85);transition:transform .5s var(--ease)}
+.freed.on .box{transform:none}
+.freed .big{font-size:46px;font-weight:700;letter-spacing:-1px;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;color:transparent;font-variant-numeric:tabular-nums}
+.spark{position:fixed;width:8px;height:8px;border-radius:2px;z-index:81;pointer-events:none;animation:burst 1.1s var(--ease) forwards}
+@keyframes burst{to{transform:translate(var(--dx),var(--dy)) rotate(540deg);opacity:0}}
+
+/* tour */
+.tour-dim{position:fixed;inset:0;z-index:90;background:#0009;opacity:0;pointer-events:none;transition:opacity .3s}
+.tour-dim.on{opacity:1;pointer-events:auto}
+.tour-ring{position:fixed;z-index:91;border-radius:14px;box-shadow:0 0 0 3px var(--accent),0 0 30px #8b7bff88;transition:all .45s var(--ease);pointer-events:none}
+.tour-card{position:fixed;z-index:92;width:320px;background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:18px;box-shadow:0 20px 50px #000a;transition:all .45s var(--ease)}
+.tour-card h4{margin:0 0 6px;font-size:16px}.tour-card p{margin:0 0 14px;color:var(--dim)}
+.tour-card .acts{display:flex;align-items:center;gap:8px}.tour-card .acts span{color:var(--faint);font-size:12px;margin-right:auto}
+
+/* drop overlay */
+.drop{position:fixed;inset:12px;z-index:85;border:2px dashed var(--accent);border-radius:22px;background:#6a5cff1a;display:grid;place-items:center;font-size:22px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s}
+.drop.on{opacity:1}
+
+/* opening animation */
+.splash{position:fixed;inset:0;z-index:100;background:#060607;display:grid;place-items:center;transition:opacity .6s .1s,visibility 0s .7s}
+.splash.out{opacity:0;visibility:hidden}
+.splash .in{text-align:center}
+.splash img{width:120px;height:120px;animation:pop .9s var(--ease) both;filter:drop-shadow(0 0 40px #8b7bffaa)}
+.splash h2{margin:18px 0 0;color:#ececf1;font-weight:650;letter-spacing:.3px;animation:fadeup .7s .35s var(--ease) both}
+.splash .line{height:2px;width:160px;margin:16px auto 0;border-radius:2px;background:linear-gradient(90deg,transparent,#8b7bff,#5ad1ff,transparent);animation:grow .9s .45s var(--ease) both}
+@keyframes pop{0%{opacity:0;transform:scale(.4) rotate(-12deg)}60%{opacity:1;transform:scale(1.08) rotate(2deg)}100%{transform:none}}
+@keyframes fadeup{from{opacity:0;transform:translateY(10px)}}
+@keyframes grow{from{transform:scaleX(0);opacity:0}}
+
+.reduce *,.reduce *::before,.reduce *::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</head>
+<body>
+<div class="splash" id="splash"><div class="in"><img id="splashImg" alt=""><h2>Easy Filer Cleaner</h2><div class="line"></div></div></div>
+<div class="app">
+  <header>
+    <div class="logo"><img id="logoImg" alt="">Easy Filer Cleaner</div>
+    <div class="seg" id="mode" role="group" aria-label="What to scan">
+      <span class="pill"></span>
+      <button data-m="downloads" aria-pressed="true">Downloads</button>
+      <button data-m="pc" aria-pressed="false">Whole PC</button>
+    </div>
+    <div class="opts">
+      <label class="opt" title="Files not changed or downloaded for this long get flagged">Untouched for <input id="age" type="number" min="1" value="180"> days</label>
+      <label class="opt" title="Files at least this big get flagged">Big from <input id="minmb" type="number" min="1" value="500"> MB</label>
+      <button class="btn primary" id="scan">Scan</button>
+      <button class="icon-btn" id="gear" aria-label="Settings" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    </div>
+    <div class="pop" id="pop" role="dialog" aria-label="Settings">
+      <div class="prow"><div>Light theme<small>Switch between black and light</small></div><button class="sw" role="switch" id="swTheme" aria-checked="false" aria-label="Light theme"></button></div>
+      <div class="prow"><div>Reduce motion<small>Turn animations off</small></div><button class="sw" role="switch" id="swMotion" aria-checked="false" aria-label="Reduce motion"></button></div>
+      <div class="prow"><div>Weekly reminder<small>Saturdays, if Downloads is over 5 GB</small></div><button class="sw" role="switch" id="swRemind" aria-checked="false" aria-label="Weekly reminder"></button></div>
+      <div class="prow"><div>Hidden files<small id="hidCount">None hidden</small></div><button class="btn small" id="unhide">Show again</button></div>
+      <div class="prow"><div>Quick tour<small>The three tips from the first start</small></div><button class="btn small" id="tourAgain">Show</button></div>
+    </div>
+  </header>
+  <main>
+    <aside id="side">
+      <div class="summary"><b id="sumSize">—</b><span id="sumText">Run a scan to see your files</span><div class="last" id="last" hidden><span id="lastText"></span><button id="rescan">Rescan</button></div></div>
+      <h4>Show</h4>
+      <div id="views"></div>
+      <h4>By type</h4>
+      <div id="cats"></div>
+    </aside>
+    <section class="content" id="content">
+      <div class="toolbar">
+        <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#777" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="q" placeholder="Search names or folders" aria-label="Search"></label>
+        <select id="sort" aria-label="Sort by">
+          <option value="size">Biggest first</option><option value="used">Oldest first</option>
+          <option value="name">Name</option><option value="format">Format</option>
+        </select>
+        <button class="btn small" id="groupBtn" aria-pressed="false">Group similar</button>
+        <span class="tb-note">Click to select · Shift-click for a range · Ctrl+A for all</span>
+      </div>
+      <div class="scroll" id="scroll"><div id="body"></div></div>
+      <div class="bar" id="bar">
+        <div class="count"><b id="selN">0</b> selected<span id="selSize"></span></div>
+        <button class="btn" id="selSug">Select suggested</button>
+        <button class="btn" id="selNone">Clear</button>
+        <button class="btn" id="sortBtn">Sort into folders</button>
+        <button class="btn danger" id="delBtn">Move to Recycle Bin</button>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="tip" id="tip"></div>
+<div class="modal-bg" id="modal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <h3 id="mTitle"></h3><div class="muted" id="mText"></div><div class="list" id="mList"></div>
+  <div class="mprog"><div class="track"><i id="mBar"></i></div><div class="muted" id="mStep"></div></div>
+  <div class="acts"><button class="btn" id="mNo">Cancel</button><button class="btn danger" id="mYes"></button></div>
+</div></div>
+<div class="freed" id="freed"><div class="box"><div class="muted">You freed</div><div class="big" id="freedN">0 B</div><div class="muted" id="freedSub"></div></div></div>
+<div class="tour-dim" id="tourDim"></div><div class="tour-ring" id="tourRing" hidden></div>
+<div class="tour-card" id="tourCard" hidden role="dialog" aria-labelledby="tourH"><h4 id="tourH"></h4><p id="tourP"></p>
+  <div class="acts"><span id="tourStep"></span><button class="btn small" id="tourSkip">Skip</button><button class="btn small primary" id="tourNext">Next</button></div></div>
+<div class="drop" id="drop">Drop a folder to scan just that folder</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+const T = new URLSearchParams(location.search).get("t");
+const $ = s => document.querySelector(s);
+const COLORS = {"Documents":"#5ad1ff","Images":"#ff7ad9","Video":"#ff8a4c","Audio":"#ffd25a","Archives":"#8b7bff","Installers":"#ff5a6e",
+  "Code":"#45d39a","Fonts":"#c2c2cc","3D models":"#4cc9a8","Game files":"#7bff8b","Torrents":"#3fa9ff","Unfinished downloads":"#ffb547",
+  "Modpacks & launchers":"#a6ff4d","Other":"#8a8a96"};
+// Friendlier names for people who don't think in file extensions
+const LABEL = {"Installers":"Leftover installers","Archives":"Zip and archive files","Unfinished downloads":"Unfinished downloads",
+  "Modpacks & launchers":"Modpacks and game mods","Game files":"Game files and mods","Code":"Code and scripts","Other":"Other files",
+  "Documents":"Documents","Images":"Pictures","Video":"Videos","Audio":"Music and sounds","Fonts":"Fonts","3D models":"3D models","Torrents":"Torrent files"};
+const FMT = {EXE:"Program or installer",MSI:"Windows installer",ZIP:"Zip archive",RAR:"RAR archive","7Z":"7-Zip archive",ISO:"Disc image",
+  MP4:"Video",MKV:"Video",MOV:"Video",MP3:"Song",WAV:"Sound",PNG:"Picture",JPG:"Photo",JPEG:"Photo",WEBP:"Picture",GIF:"Animation",
+  PDF:"PDF document",DOCX:"Word document",XLSX:"Excel sheet",TXT:"Text file",JAR:"Java or Minecraft mod",TORRENT:"Torrent",
+  CRDOWNLOAD:"Chrome download, not finished",PART:"Download, not finished",TMP:"Temporary file",FOLDER:"Folder"};
+const label = c => LABEL[c] || c;
+let mode = "downloads", items = [], sel = new Set(), view = "all", cat = null, shown = 0, scanMode = null, grouped = false;
+let settings = {}, lastPick = -1, foundSeen = 0, scanning = false;
+const PAGE = 120;
+
+const api = (path, body) => fetch(path, {method: body ? "POST" : "GET",
+  headers: {"X-Token": T, "Content-Type": "application/json"}, body: body && JSON.stringify(body)}).then(r => r.json());
+const human = n => { for (const u of ["B","KB","MB","GB"]) { if (n < 1024) return (u==="B"? Math.round(n) : n.toFixed(1)) + " " + u; n /= 1024 } return n.toFixed(1)+" TB" };
+const ago = t => { const d = (Date.now()/1000 - t)/86400;
+  return d < 1/24 ? "just now" : d < 1 ? "today" : d < 2 ? "yesterday" : d < 45 ? Math.floor(d)+" days ago" : d < 600 ? Math.round(d/30)+" months ago" : (d/365).toFixed(1)+" years ago" };
+const date = t => new Date(t*1000).toLocaleString();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const suggested = i => i.selected;
+const reduced = () => settings.reduceMotion || matchMedia("(prefers-reduced-motion: reduce)").matches;
+const why = i => i.reasons.find(r => r.startsWith("In use") || r.startsWith("Contents")) || i.reasons.find(r => !r.startsWith("Big file")) || i.reasons[0] || "";
+
+// ----- opening animation -----
+$("#splashImg").src = $("#logoImg").src = `/icon.png?t=${T}`;
+function endSplash(){ $("#splash").classList.add("out"); setTimeout(() => { if (!settings.tourDone) tour(0) }, 500) }
+
+// ----- mode toggle with sliding pill -----
+function setMode(m){
+  mode = m;
+  document.querySelectorAll("#mode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === m));
+  const b = $(`#mode button[data-m="${m}"]`), pill = $("#mode .pill");
+  pill.style.left = b.offsetLeft + "px"; pill.style.width = b.offsetWidth + "px";
+}
+document.querySelectorAll("#mode button").forEach(b => b.onclick = () => setMode(b.dataset.m));
+
+// ----- scanning, with results shown live -----
+$("#scan").onclick = async () => {
+  const r = await api("/api/scan", {mode, ageDays: +$("#age").value || 180, minMb: +$("#minmb").value || 500});
+  if (r.error) return toast(r.error, true);
+  startLive(); poll();
+};
+$("#rescan").onclick = async () => { const r = await api("/api/rescan", {}); if (r.ok) { startLive(); poll() } };
+function startLive(){ items = []; sel.clear(); foundSeen = 0; scanning = false; renderSide(); updateBar() }
+
+let disk = null;
+async function poll(){
+  const s = await api(`/api/state?since=${foundSeen}`);
+  settings = s.settings; applySettings(); disk = s.disk || null;
+  if (s.status === "scanning"){
+    $("#scan").disabled = true;
+    const label = s.mode === "pc" ? "your PC" : s.mode === "folder" ? s.folder : "Downloads";
+    if (!scanning){ scanning = true; scanMode = s.mode; items = []; foundSeen = 0;
+      $("#body").innerHTML = `<div class="scanbar"><div class="orb"></div><span class="txt">Scanning ${esc(label)}… <b id="scanCount">0</b> files checked</span>
+        <div class="prog"><i></i></div><button class="btn small" id="cancel">Stop and show results</button></div><div class="grid" id="grid"></div>`;
+      $("#cancel").onclick = () => { api("/api/cancel", {}); $("#cancel").disabled = true; $("#cancel").textContent = "Stopping…" };
+    }
+    $("#scanCount").textContent = s.scanned.toLocaleString(); $("#last").hidden = true;
+    if (s.found.length){
+      foundSeen = s.foundTotal; items.push(...s.found);
+      const frag = document.createDocumentFragment();
+      s.found.slice(0, 200).forEach((i, k) => frag.appendChild(card(i, k)));  // the full list comes when the scan ends
+      if ($("#grid").children.length < 600) $("#grid").appendChild(frag);
+      renderSide();
+    }
+    return setTimeout(poll, 500);
+  }
+  scanning = false;
+  $("#scan").disabled = false;
+  if (s.status === "error") return toast("Scan failed: " + s.error, true);
+  if (s.status === "done"){
+    scanMode = s.mode; items = s.items;
+    sel = new Set(items.filter(suggested).map(i => i.path));
+    view = "all"; cat = null; showLast(s); renderSide(); render(); updateBar();
+  } else hero(s.downloads);
+}
+let lastAt = null;
+function showLast(s){ lastAt = s.scannedAt; tickLast() }
+function tickLast(){ $("#last").hidden = !lastAt; if (lastAt) $("#lastText").textContent = "Last scanned " + ago(lastAt) }
+setInterval(tickLast, 60000);
+function hero(dl){
+  $("#body").innerHTML = `<div class="center"><div class="hero"><div class="orb"></div><h1>Let's tidy up</h1>
+    <p>Scan your Downloads folder (${esc(dl||"")}) or your whole PC for files you probably don't need: old downloads, leftover installers,
+    unfinished downloads, huge files and old modpacks. You can also drag any folder onto this window. Nothing is deleted until you confirm,
+    and deleted files go to the Recycle Bin.</p>
+    <button class="btn primary" onclick="$('#scan').click()">Start scan</button></div></div>`;
+}
+
+// ----- sidebar -----
+function renderSide(){
+  const total = items.reduce((a,i) => a+i.size, 0);
+  $("#sumSize").textContent = items.length ? human(total) : "—";
+  const where = scanMode === "pc" ? " across your PC" : scanMode === "folder" ? " in that folder" : " in Downloads";
+  $("#sumText").textContent = items.length ? `${items.length.toLocaleString()} files found${where}` : "Run a scan to see your files";
+  const v = [["all","All files",items.length], ["suggested","Suggested to remove",items.filter(suggested).length],
+             ["selected","Selected",items.filter(i=>sel.has(i.path)).length], ["warn","Needs a look",items.filter(i=>i.warn||i.inUse).length]];
+  $("#views").innerHTML = v.map(([k,l,n]) => `<button class="cat ${view===k&&!cat?"on":""}" data-v="${k}"><span class="dot" style="background:${k==="warn"?"var(--warn)":k==="all"?"var(--text)":"var(--accent)"}"></span>${l}<span class="n">${n}</span></button>`).join("");
+  const by = byCat();
+  $("#cats").innerHTML = by.map(([c,o]) =>
+    `<button class="cat ${cat===c?"on":""}" data-c="${esc(c)}"><span class="dot" style="background:${COLORS[c]||"#888"}"></span>${esc(label(c))} <span style="color:var(--faint);font-size:12px">${o.n}</span><span class="n">${human(o.s)}</span></button>`).join("");
+  document.querySelectorAll("#views .cat").forEach(b => b.onclick = () => { view = b.dataset.v; cat = null; renderSide(); render() });
+  document.querySelectorAll("#cats .cat").forEach(b => b.onclick = () => pickCat(b.dataset.c));
+}
+const byCat = () => { const by = {}; for (const i of items){ (by[i.category] ||= {n:0,s:0}); by[i.category].n++; by[i.category].s += i.size }
+  return Object.entries(by).sort((a,b)=>b[1].s-a[1].s) };
+function pickCat(c){ cat = cat === c ? null : c; view = "all"; renderSide(); render() }
+
+// ----- drive overview -----
+function diskBar(){
+  if (!disk || !items.length) return "";
+  const used = disk.total - disk.free, cats = byCat(), found = cats.reduce((a,[,o]) => a+o.s, 0);
+  const segs = cats.map(([c,o]) => ({c, s:o.s, col:COLORS[c]||"#888", name:label(c)}));
+  segs.push({s: Math.max(0, used - found), col:"var(--line2)", name:"Everything else"}, {s: disk.free, col:"transparent", name:"Free"});
+  return `<div class="disk"><div class="top"><span>Drive ${esc(disk.drive)} · <b>${human(disk.free)}</b> free of ${human(disk.total)}</span><span>Found here: <b>${human(found)}</b></span></div>
+    <div class="barline">${segs.map(g => `<button style="flex-grow:${g.s};background:${g.col}" title="${esc(g.name)}: ${human(g.s)}" ${g.c?`data-c="${esc(g.c)}"`:"disabled"} aria-label="${esc(g.name)} ${human(g.s)}"></button>`).join("")}</div>
+    <div class="legend">${segs.filter(g=>g.c).map(g => `<span><i style="background:${g.col}"></i>${esc(g.name)} ${human(g.s)}</span>`).join("")}<span><i style="background:var(--line2)"></i>Everything else</span></div></div>`;
+}
+
+// ----- grid -----
+function filtered(){
+  const q = $("#q").value.toLowerCase(), s = $("#sort").value;
+  let a = items.filter(i => (!cat || i.category === cat) &&
+    (view !== "suggested" || suggested(i)) && (view !== "selected" || sel.has(i.path)) && (view !== "warn" || i.warn || i.inUse) &&
+    (!q || i.name.toLowerCase().includes(q) || i.parent.toLowerCase().includes(q)));
+  const cmp = {size:(x,y)=>y.size-x.size, used:(x,y)=>x.modified-y.modified, name:(x,y)=>x.name.localeCompare(y.name), format:(x,y)=>x.format.localeCompare(y.format)||y.size-x.size}[s];
+  return a.sort(cmp);
+}
+const groupKey = i => i.isDir ? `${i.game} ${i.launcher === "Steam Workshop" ? "addons" : "modpacks"} · ${i.launcher}` : label(i.category);
+let list = [];
+function render(){
+  if (!items.length && scanMode){ $("#body").innerHTML = `<div class="center"><div class="hero"><div class="orb"></div><h1>All clean</h1><p>Nothing to show here.</p></div></div>`; return }
+  if (!items.length) return;
+  list = filtered(); shown = 0;
+  $("#body").innerHTML = diskBar() + (grouped ? `<div id="groups"></div>` : `<div class="grid" id="grid"></div><div id="more" style="height:1px"></div>`);
+  document.querySelectorAll(".disk [data-c]").forEach(b => b.onclick = () => pickCat(b.dataset.c));
+  if (!list.length) { $("#body").insertAdjacentHTML("beforeend", `<p class="muted" style="text-align:center;margin-top:60px">No files match.</p>`); return }
+  if (grouped) return renderGroups();
+  more(); moreObs.observe($("#more"));
+}
+function renderGroups(){
+  const g = new Map();
+  for (const i of list){ const k = groupKey(i); g.has(k) ? g.get(k).push(i) : g.set(k, [i]) }
+  const wrap = $("#groups");
+  [...g.entries()].sort((a,b) => sum(b[1]) - sum(a[1])).forEach(([k, arr], n) => {
+    const el = document.createElement("div"); el.className = "group"; el.style.animationDelay = Math.min(n, 12) * 30 + "ms";
+    el.innerHTML = `<button class="ghead" aria-expanded="false"><span class="gcheck" role="checkbox" tabindex="0" aria-label="Select all in ${esc(k)}"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+      <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m9 6 6 6-6 6"/></svg>
+      <span class="gname">${esc(k)} (${arr.length})</span><span class="gmeta">${human(sum(arr))}</span></button><div class="gbody"><div class="grid"></div></div>`;
+    const head = el.querySelector(".ghead"), gc = el.querySelector(".gcheck");
+    const paint = () => { const n = arr.filter(i => sel.has(i.path)).length; gc.className = "gcheck" + (n === arr.length ? " all" : n ? " some" : "") };
+    el._paint = paint; paint();
+    head.onclick = e => { if (e.target.closest(".gcheck")) return;
+      const open = el.classList.toggle("open"); head.setAttribute("aria-expanded", open);
+      const grid = el.querySelector(".grid"); if (open && !grid.children.length) arr.slice(0, 400).forEach((i, k) => grid.appendChild(card(i, k))) };
+    const toggleAll = () => { const all = arr.every(i => sel.has(i.path)); arr.forEach(i => all ? sel.delete(i.path) : sel.add(i.path)); syncCards(); paint(); updateBar() };
+    gc.onclick = e => { e.stopPropagation(); toggleAll() };
+    gc.onkeydown = e => { if (e.key === " " || e.key === "Enter"){ e.preventDefault(); e.stopPropagation(); toggleAll() } };
+    wrap.appendChild(el);
+  });
+}
+const sum = arr => arr.reduce((a,i)=>a+i.size,0);
+const moreObs = new IntersectionObserver(e => { if (e[0].isIntersecting) more() }, {root: $("#scroll"), rootMargin: "600px"});
+const thumbObs = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return;
+  const m = e.target; m.src = m.dataset.src; thumbObs.unobserve(m) }), {root: $("#scroll"), rootMargin: "300px"});
+function more(){
+  const g = $("#grid"); if (!g || shown >= list.length) return;
+  const frag = document.createDocumentFragment();
+  list.slice(shown, shown + PAGE).forEach((i, k) => frag.appendChild(card(i, k)));
+  shown += PAGE; g.appendChild(frag);
+}
+function card(i, k){
+  const el = document.createElement("div");
+  el.className = "card" + (sel.has(i.path) ? " sel" : "");
+  el.style.animationDelay = Math.min(k, 30) * 18 + "ms";
+  el.tabIndex = 0; el.setAttribute("role", "checkbox"); el.setAttribute("aria-checked", sel.has(i.path));
+  el.setAttribute("aria-label", `${i.name}, ${human(i.size)}. ${why(i)}`);
+  const c = COLORS[i.category] || "#888";
+  const src = `/file?t=${T}&p=${encodeURIComponent(i.path)}`;
+  const thumb = i.preview === "img" ? `<img alt="" data-src="${src}" onload="this.classList.add('ld');this.parentNode.classList.add('has')" onerror="this.remove()">`
+    : i.preview === "video" ? `<video muted preload="metadata" data-src="${src}#t=1" onloadeddata="this.classList.add('ld');this.parentNode.classList.add('has')" onerror="this.remove()"></video>` : "";
+  const badge = i.isDir ? (i.game || "MOD") : (i.format === "NO_EXTENSION" ? "?" : i.format);
+  const flag = i.inUse ? `<span class="flag w">In use</span>` : i.warn ? `<span class="flag w">Check this</span>` : i.isDir ? `<span class="flag s">${esc(i.launcher)}</span>` : "";
+  const w = why(i);
+  el.innerHTML = `<span class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>${flag}
+    <div class="thumb"><span class="badge" style="--c:${c}">${esc(badge)}</span>${thumb}</div>
+    <div class="meta"><div class="name">${esc(i.name)}</div>
+      <div class="sub"><span>${human(i.size)}</span><span>${esc(FMT[i.format] || label(i.category))}</span></div>
+      ${w ? `<div class="why ${i.inUse||i.warn?"w":""}">${esc(w)}</div>` : ""}
+      <div class="loc" title="${esc(i.parent)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h6l2 2h10v10H3z"/></svg>${esc(i.parentName || i.parent)}</div></div>
+    <div class="hov"><button data-a="hide" title="Never suggest this again">Never suggest</button><button data-a="reveal">Show in folder</button></div>`;
+  el.querySelectorAll("[data-src]").forEach(m => thumbObs.observe(m));
+  el.onclick = e => {
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    if (a === "reveal") return api("/api/reveal", {path: i.path});
+    if (a === "hide") return hide(i, el);
+    pick(i, e.shiftKey);
+  };
+  el.onkeydown = e => { if (e.key === " " || e.key === "Enter"){ e.preventDefault(); pick(i, e.shiftKey) } };
+  el.onmouseenter = () => { clearTimeout(tipT); tipT = setTimeout(() => showTip(i, el), 650) };
+  el.onmouseleave = () => { clearTimeout(tipT); $("#tip").classList.remove("on") };
+  el._item = i;
+  return el;
+}
+// Shift-click selects everything between the last click and this one, in the order shown.
+function pick(i, range){
+  const cards = [...document.querySelectorAll(".card")].map(c => c._item), idx = cards.indexOf(i);
+  if (range && lastPick >= 0 && idx >= 0){
+    const on = !sel.has(i.path), [a, b] = [Math.min(lastPick, idx), Math.max(lastPick, idx)];
+    cards.slice(a, b + 1).forEach(x => on ? sel.add(x.path) : sel.delete(x.path));
+  } else sel.has(i.path) ? sel.delete(i.path) : sel.add(i.path);
+  lastPick = idx; syncCards(); updateBar();
+}
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !e.target.closest("input,select") && items.length){
+    e.preventDefault(); const all = list.length && list.every(i => sel.has(i.path));
+    list.forEach(i => all ? sel.delete(i.path) : sel.add(i.path)); syncCards(); updateBar();
+    toast(all ? "Cleared the selection" : `Selected all ${list.length} shown`);
+  }
+  if (e.key === "Escape"){ $("#pop").classList.remove("on"); $("#gear").setAttribute("aria-expanded", false) }
+});
+
+async function hide(i, el){
+  await api("/api/ignore", {path: i.path});
+  el.classList.add("gone"); sel.delete(i.path);
+  setTimeout(() => { items = items.filter(x => x !== i); renderSide(); render(); updateBar() }, 350);
+  toast(`Won't suggest ${i.name} again`, false, {label: "Undo", run: async () => {
+    await api("/api/ignore", {path: i.path, undo: true}); items.push(i); renderSide(); render(); updateBar() }});
+}
+
+// ----- hover details -----
+let tipT;
+function showTip(i, el){
+  const t = $("#tip");
+  const rows = [["Type", `${label(i.category)} · ${i.format}${FMT[i.format] ? " (" + FMT[i.format] + ")" : ""}`], ["Size", `${human(i.size)} (${i.size.toLocaleString()} bytes)`],
+    ["Location", i.parent], ...(i.isDir ? [["Launcher", i.launcher], ["Game", i.game]] : []),
+    ["Modified", `${ago(i.modified)} · ${date(i.modified)}`], ["Last opened", date(i.opened)], ["Created", date(i.created)]];
+  t.innerHTML = `<h5>${esc(i.name)}</h5><dl>${rows.map(([a,b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join("")}</dl>
+    ${i.reasons.length ? `<ul>${i.reasons.map(r => `<li class="${/^(Contents|In use)/.test(r)?"w":""}">${esc(r)}</li>`).join("")}</ul>` : ""}`;
+  const r = el.getBoundingClientRect(), w = 340;
+  let x = r.right + 12; if (x + w > innerWidth - 10) x = r.left - w - 12; if (x < 10) x = 10;
+  t.style.left = x + "px"; t.style.top = Math.max(10, Math.min(r.top, innerHeight - t.offsetHeight - 10)) + "px";
+  t.classList.add("on");
+}
+$("#scroll").addEventListener("scroll", () => $("#tip").classList.remove("on"), {passive: true});
+
+// ----- selection bar with a counting size -----
+let shownBytes = 0, countAnim;
+function countTo(el, target, fmt, ms = 500){
+  cancelAnimationFrame(countAnim);
+  if (reduced()) { shownBytes = target; el.textContent = fmt(target); return }
+  const from = shownBytes, t0 = performance.now();
+  const step = t => { const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    shownBytes = from + (target - from) * e; el.textContent = fmt(shownBytes); if (k < 1) countAnim = requestAnimationFrame(step) };
+  countAnim = requestAnimationFrame(step);
+}
+function updateBar(){
+  const s = items.filter(i => sel.has(i.path)), bytes = sum(s);
+  $("#selN").textContent = s.length;
+  countTo($("#selSize"), bytes, n => s.length ? "· " + human(n) : "");
+  $("#bar").classList.toggle("on", items.length > 0 && !scanning);
+  $("#delBtn").disabled = $("#sortBtn").disabled = !s.length;
+  $("#sortBtn").style.display = scanMode === "downloads" ? "" : "none";
+  const v = document.querySelector('#views [data-v="selected"] .n'); if (v) v.textContent = s.length;
+  document.querySelectorAll(".group").forEach(g => g._paint && g._paint());
+}
+const syncCards = () => document.querySelectorAll(".card").forEach(c => { c.classList.toggle("sel", sel.has(c._item.path)); c.setAttribute("aria-checked", sel.has(c._item.path)) });
+$("#selSug").onclick = () => { items.filter(suggested).forEach(i => sel.add(i.path)); syncCards(); updateBar() };
+$("#selNone").onclick = () => { sel.clear(); syncCards(); updateBar() };
+$("#q").oninput = () => render();
+$("#sort").onchange = () => render();
+$("#groupBtn").onclick = () => { grouped = !grouped; $("#groupBtn").classList.toggle("on", grouped); $("#groupBtn").setAttribute("aria-pressed", grouped); render() };
+
+function confirmBox(title, text, yes, arr){
+  return new Promise(res => {
+    $("#mTitle").textContent = title; $("#mText").textContent = text; $("#mYes").textContent = yes;
+    $("#mList").innerHTML = arr.slice(0, 400).map(i => `<div><span>${esc(i.name)}</span><span>${human(i.size)}</span></div>`).join("") +
+      (arr.length > 400 ? `<div><span>…and ${arr.length-400} more</span><span></span></div>` : "");
+    $("#modal").classList.add("on"); $("#mYes").focus();
+    const done = v => { $("#modal").classList.remove("on"); res(v) };
+    $("#mYes").onclick = () => done(true); $("#mNo").onclick = () => done(false);
+    $("#modal").onkeydown = e => { if (e.key === "Escape") done(false) };
+  });
+}
+async function run(action){
+  const arr = items.filter(i => sel.has(i.path)), size = human(sum(arr));
+  const ok = action === "recycle"
+    ? await confirmBox(`Move ${arr.length} item${arr.length>1?"s":""} to the Recycle Bin?`, `This frees ${size}. You can undo right after, or restore them from the Recycle Bin later.`, "Move to Recycle Bin", arr)
+    : await confirmBox(`Sort ${arr.length} file${arr.length>1?"s":""} into folders?`, `They go into Downloads\\Sorted\\<Type>\\<Format>. You can undo right after.`, "Sort files", arr);
+  if (!ok) return;
+  const paths = new Set(arr.map(i => i.path));
+  // Let go of previews first, or the browser keeps those videos open and Windows won't delete them.
+  document.querySelectorAll(".card").forEach(c => { if (!paths.has(c._item.path)) return;
+    c.querySelectorAll("video,img").forEach(m => { m.removeAttribute("src"); if (m.load) m.load() }) });
+  const modal = $("#modal"), box = $(".modal");
+  $("#mTitle").textContent = action === "recycle" ? "Moving to the Recycle Bin…" : "Sorting files…";
+  $("#mText").textContent = ""; box.classList.add("busy"); modal.classList.add("on"); modal.onkeydown = null;
+  const done = [], failed = [];
+  for (const [n, i] of arr.entries()){
+    $("#mStep").textContent = `${n + 1} of ${arr.length}: ${i.name}`;
+    $("#mBar").style.width = (n / arr.length * 100) + "%";
+    const r = await api("/api/act", {action, paths: [i.path]});
+    done.push(...r.done); failed.push(...r.failed.map(f => ({...f, name: i.name})));
+  }
+  $("#mBar").style.width = "100%";
+  await new Promise(r => setTimeout(r, 350));
+  modal.classList.remove("on"); setTimeout(() => box.classList.remove("busy"), 300);
+  const gone = new Set(done), goneItems = arr.filter(i => gone.has(i.path));
+  document.querySelectorAll(".card").forEach(c => { if (gone.has(c._item.path)) c.classList.add("gone") });
+  setTimeout(() => { items = items.filter(i => !gone.has(i.path)); gone.forEach(p => sel.delete(p)); renderSide(); render(); updateBar() }, 350);
+  if (done.length){
+    if (action === "recycle") celebrate(sum(goneItems), done.length);
+    toast(action === "recycle" ? `Moved ${done.length} to the Recycle Bin` : `Sorted ${done.length} files`, false, {label: "Undo", run: async () => {
+      const r = await api("/api/undo", {action, paths: done});
+      items.push(...r.restored); renderSide(); render(); updateBar();
+      toast(r.restored.length === done.length ? `Put back ${r.restored.length}` : `Put back ${r.restored.length} of ${done.length}`, r.restored.length < done.length);
+    }});
+  }
+  failed.slice(0, 3).forEach(f => toast(`${f.name}: ${f.error}`, true));
+  if (failed.length > 3) toast(`…and ${failed.length - 3} more couldn't be moved`, true);
+}
+$("#delBtn").onclick = () => run("recycle");
+$("#sortBtn").onclick = () => run("sort");
+
+// ----- "You freed X" finish -----
+function celebrate(bytes, n){
+  const f = $("#freed"); $("#freedSub").textContent = `${n} item${n>1?"s":""} moved to the Recycle Bin`;
+  f.classList.add("on"); shownBytes = 0; countTo($("#freedN"), bytes, human, 900);
+  if (!reduced()) for (let k = 0; k < 36; k++){
+    const s = document.createElement("i"); s.className = "spark";
+    const a = Math.random() * Math.PI * 2, d = 140 + Math.random() * 220;
+    s.style.cssText = `left:50%;top:50%;background:${["#8b7bff","#5ad1ff","#ff7ad9","#45d39a"][k%4]};--dx:${Math.cos(a)*d}px;--dy:${Math.sin(a)*d}px;animation-delay:${Math.random()*120}ms`;
+    document.body.appendChild(s); setTimeout(() => s.remove(), 1400);
+  }
+  const close = () => { f.classList.remove("on"); f.onclick = null; shownBytes = 0; updateBar() };
+  f.onclick = close; setTimeout(close, 2600);
+}
+
+function toast(msg, err, action){
+  const d = document.createElement("div"); d.className = "toast" + (err ? " err" : "");
+  const ms = action ? 10000 : err ? 12000 : 5000;
+  d.innerHTML = `<span></span>${action ? `<button>${esc(action.label)}</button><i class="time" style="animation-duration:${ms}ms"></i>` : ""}`;
+  d.firstChild.textContent = msg;
+  if (action) d.querySelector("button").onclick = () => { d.remove(); action.run() };
+  $("#toasts").appendChild(d); setTimeout(() => d.remove(), ms);
+}
+
+// ----- settings -----
+function applySettings(){
+  document.documentElement.dataset.theme = settings.theme === "light" ? "light" : "dark";
+  document.documentElement.classList.toggle("reduce", !!settings.reduceMotion);
+  $("#swTheme").setAttribute("aria-checked", settings.theme === "light");
+  $("#swMotion").setAttribute("aria-checked", !!settings.reduceMotion);
+  $("#swRemind").setAttribute("aria-checked", !!settings.reminder);
+  $("#hidCount").textContent = settings.ignoredCount ? `${settings.ignoredCount} file${settings.ignoredCount>1?"s":""} you chose to never see` : "None hidden";
+  $("#unhide").disabled = !settings.ignoredCount;
+}
+async function setSetting(k, v){
+  const r = await api("/api/settings", {[k]: v});
+  if (r.error) return toast(r.error, true);
+  settings[k] = v; applySettings();
+}
+$("#gear").onclick = e => { e.stopPropagation(); const on = $("#pop").classList.toggle("on"); $("#gear").setAttribute("aria-expanded", on) };
+document.addEventListener("click", e => { if (!e.target.closest("#pop,#gear")) { $("#pop").classList.remove("on"); $("#gear").setAttribute("aria-expanded", false) } });
+$("#swTheme").onclick = () => setSetting("theme", settings.theme === "light" ? "dark" : "light");
+$("#swMotion").onclick = () => setSetting("reduceMotion", !settings.reduceMotion);
+$("#swRemind").onclick = () => setSetting("reminder", !settings.reminder).then(() => settings.reminder && toast("Weekly reminder is on"));
+$("#unhide").onclick = async () => { await api("/api/settings", {unhideAll: true}); settings.ignoredCount = 0; applySettings(); toast("Hidden files will show up in your next scan") };
+$("#tourAgain").onclick = () => { $("#pop").classList.remove("on"); tour(0) };
+
+// ----- first-run tour -----
+const STEPS = [
+  ["#mode", "Pick what to scan", "Scan just your Downloads, or your whole PC for old, huge and leftover files. You can also drag any folder onto the window."],
+  ["#content", "Pick what to remove", "Suggested files start checked, and each card says why. Click a card to keep or pick it, hover to see details, and Shift-click to pick a range."],
+  ["#bar", "Clean up safely", "Files go to the Recycle Bin, and an Undo button shows up right after. Files a program is using are never pre-checked."],
+];
+let tourAt = -1;
+addEventListener("resize", () => { if (tourAt >= 0) tour(tourAt) });  // keep the highlight on its target
+function tour(n){
+  const [sel_, h, p] = STEPS[n] || [];
+  tourAt = sel_ ? n : -1;
+  if (!sel_){ ["#tourDim","#tourRing","#tourCard"].forEach(s => { $(s).classList.remove("on"); $(s).hidden = s !== "#tourDim" });
+    if (!settings.tourDone) setSetting("tourDone", true); return }
+  if (sel_ === "#bar") $("#bar").classList.add("on");
+  $("#tourDim").classList.add("on"); $("#tourRing").hidden = $("#tourCard").hidden = false;
+  const r = $(sel_).getBoundingClientRect(), ring = $("#tourRing"), c = $("#tourCard");
+  // Clamp to the window so the ring is never cut off at an edge (6px padding, 4px margin).
+  const L = Math.max(4, r.left - 6), Tp = Math.max(4, r.top - 6);
+  const R = Math.min(innerWidth - 4, r.right + 6), B = Math.min(innerHeight - 4, r.bottom + 6);
+  Object.assign(ring.style, {left: L + "px", top: Tp + "px", width: R - L + "px", height: B - Tp + "px"});
+  $("#tourH").textContent = h; $("#tourP").textContent = p; $("#tourStep").textContent = `${n + 1} of ${STEPS.length}`;
+  $("#tourNext").textContent = n === STEPS.length - 1 ? "Got it" : "Next";
+  const below = r.bottom + 16 + 200 < innerHeight;
+  c.style.left = Math.min(Math.max(16, r.left), innerWidth - 336) + "px";
+  c.style.top = (below ? r.bottom + 16 : Math.max(16, r.top - c.offsetHeight - 16)) + "px";
+  if (sel_ === "#content") { c.style.left = r.left + 40 + "px"; c.style.top = r.top + 80 + "px" }
+  $("#tourNext").onclick = () => { if (sel_ === "#bar") updateBar(); tour(n + 1) };
+  $("#tourSkip").onclick = () => { updateBar(); tour(99) };
+  $("#tourNext").focus();
+}
+
+// ----- drag a folder in -----
+let dragDepth = 0;
+addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; $("#drop").classList.add("on") });
+addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("#drop").classList.remove("on") } });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#drop").classList.remove("on");
+  // The app window hands the folder's path to the scanner; a normal browser can't.
+  if (!window.pywebview) return toast("Dragging a folder in works in the app window, not in a browser", true);
+  setTimeout(poll, 400);
+});
+
+setMode("downloads"); renderSide();
+poll().finally(() => setTimeout(endSplash, reduced() ? 50 : 1300));
+</script>
+</body>
+</html>

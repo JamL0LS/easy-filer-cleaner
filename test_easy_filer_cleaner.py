@@ -1,0 +1,113 @@
+"""Run: python test_easy_filer_cleaner.py  (uses a temp folder, never your real files)"""
+import tempfile, zipfile
+from pathlib import Path
+import easy_filer_cleaner as efc
+
+with tempfile.TemporaryDirectory() as t:
+    d = Path(t)
+    (d / "report.pdf").write_bytes(b"%PDF-1.4 hello")
+    (d / "photo.jpg").write_bytes(b"\xff\xd8\xff\xe0 jpeg")
+    (d / "song.mp3").write_bytes(b"MZ\x90\x00 sneaky exe")          # mismatch
+    (d / "notes.txt").write_text("hi")
+    (d / "setup.exe").write_bytes(b"MZ\x90\x00")
+    (d / "half.crdownload").write_bytes(b"xx")
+    (d / "noext").write_bytes(b"???")
+    with zipfile.ZipFile(d / "letter.docx", "w") as z:
+        z.writestr("a", "b")
+    (d / "keepme").mkdir()
+    Sorted = d / "Sorted"
+
+    got = {p.name: (cat, fmt, warn) for p, _, cat, fmt, warn in efc.plan_moves(d)}
+    assert got["report.pdf"][:2] == ("Documents", "PDF")
+    assert got["letter.docx"][2] is None, "docx is a zip, not a mismatch"
+    assert "exe" in got["song.mp3"][2]
+    assert got["setup.exe"][:2] == ("Installers", "EXE") and got["setup.exe"][2] is None
+    assert got["half.crdownload"][0] == "Unfinished downloads"
+    assert got["noext"][:2] == ("Other", "NO_EXTENSION")
+    assert "keepme" not in got
+
+    efc.main([str(d)])  # preview
+    assert not Sorted.exists(), "preview must not move anything"
+
+    (d / "Sorted/Documents/PDF").mkdir(parents=True)
+    (d / "Sorted/Documents/PDF/report.pdf").write_text("older copy")
+    efc.main([str(d), "--apply", "--yes"])
+    assert (Sorted / "Documents/PDF/report (2).pdf").exists(), "never overwrite"
+    assert (Sorted / "Images/JPG/photo.jpg").exists()
+    assert not (d / "photo.jpg").exists()
+
+    efc.main([str(d), "--undo"])
+    assert (d / "photo.jpg").exists() and (d / "report.pdf").read_bytes().startswith(b"%PDF")
+    assert (d / "Sorted/Documents/PDF/report.pdf").read_text() == "older copy"
+    assert not (d / "Sorted/Images").exists()
+
+print("all checks passed")
+
+# app guard: only files from the last scan can be acted on
+import efc_app
+r = efc_app.act("recycle", ["C:/Windows/system32/notepad.exe"])
+assert r["done"] == [] and r["failed"][0]["error"] == "not in scan results"
+print("app checks passed")
+
+# whole-PC rules: skip installed-program folders, never offer single files inside a modpack,
+# and only preselect old files in Downloads
+import os, time
+with tempfile.TemporaryDirectory() as t:
+    home = Path(t)
+    os.environ.update(HOME=t, USERPROFILE=t, APPDATA=t + "/ad", TEMP=t + "/tmp")
+    old = time.time() - 400 * 86400
+    def mk(rel, data=b"x"):
+        p = home / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(data); os.utime(p, (old, old)); return p
+    mk("Downloads/old.txt"); mk("Pictures/old.jpg", b"\xff\xd8\xff")
+    mk("Games/Tool/tool.exe", b"MZ"); mk("Games/Tool/data.bin")
+    mk("curseforge/minecraft/Instances/Pack/mods/a.jar", b"PK\x03\x04" + b"0" * 2000)
+    mk("ad/.minecraft/versions/1.21/x.jar", b"PK\x03\x04" + b"0" * 2000)
+    mk("tmp/junk.dat"); mk("Downloads/fake.mp3", b"MZ\x90\x00")
+    mk("Stuff/cache.tmp"); mk("Downloads/movie.part")
+    items = {Path(i["path"]).name: i for i in efc_app.add_warnings(efc_app.scan_pc(180, 1, lambda *a: None, roots=[home]))}
+    assert items["junk.dat"]["selected"] and "Temporary file" in items["junk.dat"]["reasons"]
+    assert items["fake.mp3"]["warn"] and not items["old.txt"]["warn"]
+    assert items["old.txt"]["selected"] and not items["old.jpg"]["selected"]
+    assert "data.bin" not in items and "a.jar" not in items
+    assert items["Pack"]["launcher"] == "CurseForge" and items["Pack"]["game"] == "Minecraft"
+    assert ".minecraft" in items and "versions" not in items
+    assert not items["cache.tmp"]["selected"] and items["movie.part"]["selected"]
+    real_who = efc_app.who_has
+    efc_app.who_has = lambda p: ["Java (PID 1)"] if p.endswith("old.txt") else []
+    busy = efc_app.add_warnings([dict(items["old.txt"], selected=True, reasons=[])])[0]
+    assert not busy["selected"] and busy["inUse"]
+    efc_app.who_has = real_who
+print("scan checks passed")
+
+# Workshop titles: parse Steam's reply; offline gives {}
+import io, json as _json, urllib.request
+reply = {"response": {"publishedfiledetails": [{"publishedfileid": "1", "result": 1, "title": "Wiremod"}, {"publishedfileid": "2", "result": 9}]}}
+real_open = urllib.request.urlopen
+urllib.request.urlopen = lambda *a, **k: io.BytesIO(_json.dumps(reply).encode())
+assert efc.workshop_titles(["1", "2"]) == {"1": "Wiremod"}
+def offline(*a, **k): raise OSError("no network")
+urllib.request.urlopen = offline
+assert efc.workshop_titles(["1"]) == {}
+urllib.request.urlopen = real_open
+print("workshop checks passed")
+
+# undo of sort and Recycle Bin, "never suggest", and remembering the last scan
+with tempfile.TemporaryDirectory() as t:
+    d = Path(t); efc_app.APPDIR = d / "appdata"; efc_app.HERE = d
+    (d / "a.exe").write_bytes(b"MZ"); (d / "b.msi").write_bytes(b"x")
+    efc_app.settings["ignored"] = []
+    efc_app.run_scan("downloads", d, 180, 500)
+    assert {Path(i["path"]).name for i in efc_app.state["items"]} == {"a.exe", "b.msi"}
+    a, b = str(d / "a.exe"), str(d / "b.msi")
+    assert efc_app.act("sort", [a])["done"] == [a] and not (d / "a.exe").exists()
+    assert len(efc_app.undo("sort", [a])["restored"]) == 1 and (d / "a.exe").exists()
+    assert efc_app.act("recycle", [b])["done"] == [b] and not (d / "b.msi").exists()
+    assert len(efc_app.undo("recycle", [b])["restored"]) == 1 and (d / "b.msi").exists()
+    efc_app.settings["ignored"] = [b]
+    efc_app.run_scan("downloads", d, 180, 500)
+    assert [Path(i["path"]).name for i in efc_app.state["items"]] == ["a.exe"]
+    efc_app.state.update(status="idle", items=[], known={})
+    efc_app.load_last_scan()
+    assert efc_app.state["status"] == "done" and len(efc_app.state["items"]) == 1
+    efc_app.settings["ignored"] = []
+print("undo / ignore / last-scan checks passed")

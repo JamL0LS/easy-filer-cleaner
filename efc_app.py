@@ -1,0 +1,655 @@
+"""Easy Filer Cleaner app: run `python efc_app.py`. Opens in your browser.
+
+Everything runs on your PC; the page talks only to this program on 127.0.0.1.
+Deleting sends files to the Recycle Bin, so you can restore them.
+"""
+import ctypes, json, mimetypes, os, secrets, shutil, string, subprocess, sys, threading, time, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import easy_filer_cleaner as efc
+
+HERE = Path(__file__).resolve().parent
+TOKEN = secrets.token_urlsafe(24)
+IS_WIN = os.name == "nt"
+PREVIEW_IMG = {"jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "ico", "avif"}
+PREVIEW_VID = {"mp4", "webm", "m4v", "mov"}
+SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin",
+             "system volume information", "appdata", "node_modules", ".git", "steamapps",
+             "recovery", "$windows.~bt", "$windows.~ws", "onedrivetemp"}
+DAY = 86400
+MAX_RESULTS = 5000
+CHUNK = 2 * 1024 * 1024
+
+state = {"status": "idle", "scanned": 0, "items": [], "known": {}, "mode": None, "error": None,
+         "found": [], "cancel": False, "removed": {}, "scannedAt": None, "folder": None, "opts": (180, 500)}
+lock = threading.Lock()
+APPDIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "EasyFilerCleaner"
+DEFAULTS = {"tourDone": False, "theme": "dark", "reduceMotion": False, "reminder": False, "ignored": []}
+TASK = "Easy Filer Cleaner weekly reminder"
+
+
+def load(name, default):
+    try:
+        return json.loads((APPDIR / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def save(name, obj):
+    APPDIR.mkdir(parents=True, exist_ok=True)
+    tmp = APPDIR / (name + ".tmp")
+    tmp.write_text(json.dumps(obj), encoding="utf-8")
+    os.replace(tmp, APPDIR / name)  # write-then-rename, so a crash never leaves half a file
+
+
+settings = {**DEFAULTS, **load("settings.json", {})}
+
+
+class Cancelled(Exception):
+    pass
+
+
+# ---------- scanning ----------
+
+def user_folders():
+    h = Path.home()
+    return [h / n for n in ("Downloads", "Desktop", "Documents", "Videos", "Pictures", "Music")]
+
+
+def item_for(path, st, reasons, select, is_dir=False, size=None):
+    """One result row. The contents check runs later, only on rows that get shown (add_warnings)."""
+    p = Path(path)
+    ext = p.suffix.lower().lstrip(".")
+    cat, fmt = ("Modpacks & launchers", "FOLDER") if is_dir else (efc.category(ext), ext.upper() or "NO_EXTENSION")
+    return {
+        "path": str(p), "name": p.name, "parent": str(p.parent), "parentName": p.parent.name,
+        "size": st.st_size if size is None else size, "category": cat, "format": fmt,
+        "modified": st.st_mtime, "opened": st.st_atime, "created": st.st_ctime,
+        "reasons": reasons, "selected": select, "warn": False, "isDir": is_dir,
+        "preview": "img" if ext in PREVIEW_IMG else "video" if ext in PREVIEW_VID else None,
+    }
+
+
+def add_warnings(items):
+    """Checks that only run on shown rows: files a program has open are never pre-checked,
+    and the first bytes are read to catch names that lie (e.g. a program named .mp3)."""
+    for i in items:
+        if i["selected"]:
+            holders = who_has(i["path"])
+            if holders:
+                i.update(selected=False, inUse=True)
+                i["reasons"].append(f"In use by {', '.join(holders)}, so it's not checked")
+        if not i["isDir"]:
+            warn = efc.classify(Path(i["path"]))[2]
+            if warn:
+                i["warn"] = True
+                i["reasons"].append("Contents don't match the name: " + warn)
+    return items
+
+
+def reasons_for(name, st, now, age_days, min_bytes, in_temp=False, loose_spot=False, in_downloads=False):
+    """(reasons, preselect). Preselect only what is very likely safe to remove."""
+    ext = os.path.splitext(name)[1].lower().lstrip(".")
+    r, pre = [], False
+    idle = (now - st.st_mtime) / DAY
+    # .tmp/.part files elsewhere usually belong to a program (Steam, Discord...): flag, don't pre-check.
+    if ext in efc.JUNK_EXT:
+        r.append("Unfinished download" if in_downloads else "Temporary file left by a program")
+        pre = in_downloads and idle >= 1
+    if in_temp and idle >= 7:
+        r.append("Temporary file"); pre = True
+    if loose_spot and efc.EXT_TO_CAT.get(ext) == "Installers" and ext in {"exe", "msi"}:
+        r.append("Installer, probably already installed"); pre = True
+    # idle uses the modified date, not "last opened": Windows often doesn't track opens,
+    # and reading a file to check its contents would reset that date anyway.
+    if idle >= age_days:
+        r.append(f"Not changed in {int(idle)} days")
+        pre = pre or in_downloads  # old photos in Pictures etc. are never preselected
+    if st.st_size >= min_bytes:
+        r.append(f"Big file ({efc.human(st.st_size)})")
+    return r, pre
+
+
+def scan_downloads(folder, age_days, min_bytes, progress):
+    now, out = time.time(), []
+    for p in sorted(folder.iterdir()):
+        if not p.is_file() or p.name in (efc.LOG_NAME, "desktop.ini"):
+            continue
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        r, pre = reasons_for(p.name, st, now, age_days, min_bytes, loose_spot=True, in_downloads=True)
+        out.append(item_for(p, st, r, pre))
+        progress(1, out[-1])
+    return out
+
+
+def scan_roots():
+    roots = [Path.home(), Path(os.environ.get("TEMP", "/tmp"))]
+    if IS_WIN:
+        sysdrive = os.environ.get("SystemDrive", "C:").upper()
+        roots += [Path(f"{d}:\\") for d in string.ascii_uppercase
+                  if f"{d}:" != sysdrive and os.path.isdir(f"{d}:\\")]
+    return roots
+
+
+def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False):
+    now, out = time.time(), []
+    real = lambda p: str(Path(p).resolve())
+    temp, downloads = real(os.environ.get("TEMP", "/tmp")), real(efc.default_downloads())
+    loose_spots = {real(p) for p in user_folders()}
+    packs = [] if include_all else list(efc.modpack_folders())  # a dropped folder: just that folder
+    pack_dirs = {real(p) for *_, p in packs}  # listed whole below; their single files must not be offered
+    # Our own walk with os.scandir: on Windows each entry already carries its size and dates,
+    # so there is no second lookup per file. Paths stay resolved because we never follow links.
+    stack = [(real(r), real(r).startswith(temp)) for r in roots or scan_roots()]
+    seen = set()
+    while stack:
+        if state["cancel"]:
+            break
+        d, in_temp = stack.pop()
+        if d in seen or d in pack_dirs:
+            continue
+        seen.add(d)
+        try:
+            with os.scandir(d) as it:
+                entries = [e for e in it if not e.is_symlink()]
+        except OSError:
+            continue
+        loose = d in loose_spots
+        files = [e for e in entries if not e.is_dir()]
+        # A folder holding .exe/.dll files is an installed program: its files are in use, skip it.
+        if not in_temp and not loose and any(e.name.lower().endswith((".exe", ".dll")) for e in files):
+            continue
+        for e in entries:
+            sub_temp = in_temp or e.path == temp
+            if e.is_dir() and (sub_temp or (e.name.lower() not in SKIP_DIRS and not e.name.startswith("."))):
+                stack.append((e.path, sub_temp))
+        progress(len(files), None)
+        for e in files:
+            if e.name.lower() == "desktop.ini":
+                continue
+            try:
+                st = e.stat()
+            except OSError:
+                continue
+            r, pre = reasons_for(e.name, st, now, age_days, min_bytes, in_temp, loose, d == downloads)
+            if r or include_all:
+                out.append(item_for(e.path, st, r, pre))
+                progress(0, out[-1])
+    workshop = [d.name for launcher, _, d in packs if launcher == "Steam Workshop"]
+    titles = efc.workshop_titles(workshop)
+    for launcher, game, d in packs:
+        if state["cancel"]:
+            break
+        size = efc.folder_size(d)
+        if size >= min_bytes // 4:
+            st = d.stat()
+            idle = int((now - st.st_mtime) / DAY)
+            it = item_for(d, st, [f"{game} modpack from {launcher}", f"Last changed {idle} days ago"],
+                          False, is_dir=True, size=size)
+            it.update(launcher=launcher, game=game)
+            if launcher == "Steam Workshop":
+                it["name"] = titles.get(d.name, f"Workshop item {d.name}")
+                it["reasons"][0] = f"{game} addon from Steam Workshop (item {d.name})"
+            progress(0, it)
+            out.append(it)
+    out.sort(key=lambda i: -i["size"])
+    return out[:MAX_RESULTS]
+
+
+def run_scan(mode, folder, age_days, min_mb):
+    ignored = set(settings["ignored"])
+
+    def progress(n, item):
+        state["scanned"] += n
+        if item and item["path"] not in ignored:
+            state["found"].append(item)  # shown live while the scan runs
+    if IS_WIN:  # background mode: low CPU and disk priority, so games don't stutter while it scans
+        ctypes.windll.kernel32.SetThreadPriority(ctypes.windll.kernel32.GetCurrentThread(), 0x10000)
+    try:
+        min_bytes = min_mb * 1024 * 1024
+        if mode == "downloads":
+            items = scan_downloads(folder, age_days, min_bytes, progress)
+        elif mode == "folder":
+            items = scan_pc(age_days, min_bytes, progress, roots=[folder], include_all=True)
+        else:
+            items = scan_pc(age_days, min_bytes, progress)
+        items = add_warnings([i for i in items if i["path"] not in ignored])
+        finish(items, mode, time.time(), str(folder) if mode == "folder" else None)
+        save("last_scan.json", {"items": items, "mode": mode, "at": state["scannedAt"], "folder": state["folder"]})
+    except Exception as e:  # show the error in the UI instead of dying silently
+        with lock:
+            state.update(status="error", error=str(e))
+
+
+def finish(items, mode, at, folder):
+    with lock:
+        state.update(status="done", items=items, known={i["path"]: i for i in items}, mode=mode,
+                     scannedAt=at, folder=folder, found=[], cancel=False)
+
+
+def start_scan(mode, age_days=None, min_mb=None, folder=None):
+    age_days, min_mb = (age_days or state["opts"][0]), (min_mb or state["opts"][1])
+    with lock:
+        if state["status"] == "scanning":
+            return False
+        state.update(status="scanning", scanned=0, items=[], known={}, mode=mode, error=None,
+                     found=[], cancel=False, opts=(age_days, min_mb), folder=str(folder) if folder else None)
+    threading.Thread(target=run_scan, daemon=True, args=(
+        mode, Path(folder) if folder else efc.default_downloads(), age_days, min_mb)).start()
+    return True
+
+
+def load_last_scan():
+    """Open on the previous results; drop files that are gone since."""
+    last = load("last_scan.json", None)
+    if last and last.get("items") is not None:
+        items = [i for i in last["items"] if os.path.exists(i["path"]) and i["path"] not in settings["ignored"]]
+        finish(items, last.get("mode"), last.get("at"), last.get("folder"))
+
+
+# ---------- actions ----------
+
+def recycle(path):
+    """Send to the Recycle Bin. Returns None on success, else an error string."""
+    if not IS_WIN:  # for testing on other systems: move into a local trash folder
+        trash = HERE / "_test_trash"
+        trash.mkdir(exist_ok=True)
+        shutil.move(path, efc.unique(trash / Path(path).name))
+        return None
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort),
+                    ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p),
+                    ("lpszProgressTitle", wintypes.LPCWSTR)]
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_NOERRORUI = 3, 0x40, 0x10, 0x4, 0x400
+    FOF_WANTNUKEWARNING = 0x4000  # files too big for the Recycle Bin would be deleted for good: ask first
+    op = SHFILEOPSTRUCTW(wFunc=FO_DELETE, pFrom=path + "\0",  # needs a double \0 ending
+                         fFlags=FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING)
+    rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    return None if rc == 0 and not op.fAnyOperationsAborted else f"Windows error {rc}"
+
+
+def who_has(path):
+    """Names of programs keeping a file open (Windows Restart Manager). Empty if unknown."""
+    if not IS_WIN:
+        return []
+    from ctypes import wintypes as w
+
+    class RM_UNIQUE_PROCESS(ctypes.Structure):
+        _fields_ = [("dwProcessId", w.DWORD), ("ProcessStartTime", w.FILETIME)]
+
+    class RM_PROCESS_INFO(ctypes.Structure):
+        _fields_ = [("Process", RM_UNIQUE_PROCESS), ("strAppName", w.WCHAR * 256),
+                    ("strServiceShortName", w.WCHAR * 64), ("ApplicationType", ctypes.c_int),
+                    ("AppStatus", w.ULONG), ("TSSessionId", w.DWORD), ("bRestartable", w.BOOL)]
+    rm = ctypes.WinDLL("rstrtmgr")
+    session, key = w.DWORD(), ctypes.create_unicode_buffer(33)
+    if rm.RmStartSession(ctypes.byref(session), 0, key):
+        return []
+    try:
+        files = (w.LPCWSTR * 1)(path)
+        if rm.RmRegisterResources(session, 1, files, 0, None, 0, None):
+            return []
+        needed, count, why = w.UINT(), w.UINT(16), w.DWORD()
+        info = (RM_PROCESS_INFO * 16)()
+        if rm.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), info, ctypes.byref(why)) not in (0, 234):
+            return []
+        out = []
+        for i in info[:count.value]:
+            pid = i.Process.dwProcessId
+            out.append("this app (try again)" if pid == os.getpid() else f"{i.strAppName or 'unknown program'} (PID {pid})")
+        return out
+    finally:
+        rm.RmEndSession(session)
+
+
+def recycle_with_retry(path):
+    err = None
+    for wait in (0, 0.3, 1.0):  # the browser may need a moment to let go of a preview
+        time.sleep(wait)
+        err = recycle(path)
+        if not err:
+            return None
+    holders = who_has(path)
+    return f"Open in {', '.join(holders)}" if holders else err
+
+
+def restore_from_bin(orig):
+    """Undo a Recycle Bin move: find the bin's $I record for this path and rename $R back."""
+    if not IS_WIN:  # test stand-in: the local trash folder used by recycle()
+        src = HERE / "_test_trash" / Path(orig).name
+        if src.exists() and not os.path.exists(orig):
+            shutil.move(str(src), orig)
+            return True
+        return False
+    if os.path.exists(orig):
+        return False
+    bin_root = Path(os.path.splitdrive(orig)[0] + "\\$Recycle.Bin")
+    try:
+        user_bins = [d for d in bin_root.iterdir() if d.is_dir()]
+    except OSError:
+        return False
+    for d in user_bins:
+        try:
+            records = sorted(d.glob("$I*"), key=lambda f: -f.stat().st_mtime)
+        except OSError:
+            continue  # another user's bin
+        for rec in records:
+            try:
+                data = rec.read_bytes()
+                if int.from_bytes(data[:8], "little") == 2:  # Windows 10/11 format
+                    n = int.from_bytes(data[24:28], "little")
+                    path = data[28:28 + n * 2].decode("utf-16-le").rstrip("\0")
+                else:
+                    path = data[24:544].decode("utf-16-le").split("\0")[0]
+                if path.lower() == orig.lower():
+                    os.rename(rec.with_name("$R" + rec.name[2:]), orig)
+                    rec.unlink()
+                    return True
+            except (OSError, ValueError):
+                continue
+    return False
+
+
+def undo(action, paths):
+    restored = []
+    for p in paths:
+        with lock:
+            entry = state["removed"].get(p)
+        if not entry or entry["action"] != action:
+            continue
+        try:
+            ok = restore_from_bin(p) if action == "recycle" else (
+                not os.path.exists(p) and shutil.move(entry["dest"], p) is not None)
+        except OSError:
+            ok = False
+        if ok:
+            with lock:
+                state["removed"].pop(p, None)
+                state["known"][p] = entry["item"]
+                state["items"].append(entry["item"])
+            restored.append(entry["item"])
+    return {"restored": restored}
+
+
+def act(action, paths):
+    done, failed = [], []
+    with lock:
+        known = dict(state["known"])
+    for p in paths:
+        if p not in known:  # only files this app found can be touched
+            failed.append({"path": p, "error": "not in scan results"}); continue
+        try:
+            if action == "recycle":
+                err = recycle_with_retry(p)
+            elif action == "sort":
+                src = Path(p)
+                cat, fmt, _ = efc.classify(src)
+                dest = efc.unique(src.parent / efc.SORTED_DIR / cat / fmt / src.name)
+                moved = efc.move_files([(src, dest)], src.parent)
+                holders = [] if moved else who_has(p)
+                err = None if moved else (f"Open in {', '.join(holders)}" if holders else "couldn't be moved")
+            else:
+                err = "unknown action"
+        except OSError as e:
+            err = str(e)
+        (failed.append({"path": p, "error": err}) if err else done.append(p))
+        if not err:
+            with lock:
+                state["removed"][p] = {"action": action, "item": known[p],
+                                       "dest": str(dest) if action == "sort" else None}
+    with lock:
+        for p in done:
+            state["known"].pop(p, None)
+        state["items"] = [i for i in state["items"] if i["path"] not in set(done)]
+    if done:
+        save_results()
+    return {"done": done, "failed": failed}
+
+
+def save_results():
+    with lock:
+        snap = {"items": list(state["items"]), "mode": state["mode"], "at": state["scannedAt"], "folder": state["folder"]}
+    save("last_scan.json", snap)
+
+
+# ---------- settings, reminder ----------
+
+def set_reminder(on):
+    """Weekly Windows scheduled task that runs this app with --remind."""
+    if not IS_WIN:
+        return True
+    if on:
+        if getattr(sys, "frozen", False):
+            cmd = f'"{sys.executable}" --remind'
+        else:
+            py = Path(sys.executable).with_name("pythonw.exe")
+            cmd = f'"{py if py.exists() else sys.executable}" "{Path(__file__).resolve()}" --remind'
+        args = ["schtasks", "/Create", "/F", "/SC", "WEEKLY", "/D", "SAT", "/ST", "12:00", "/TN", TASK, "/TR", cmd]
+    else:
+        args = ["schtasks", "/Delete", "/F", "/TN", TASK]
+    return subprocess.run(args, capture_output=True, creationflags=0x08000000).returncode == 0  # no console
+
+
+def remind():
+    """Run by the weekly task: if Downloads is big again, offer to open the app."""
+    total = 0
+    with os.scandir(efc.default_downloads()) as it:
+        for e in it:
+            try:
+                total += e.stat().st_size if e.is_file() else 0
+            except OSError:
+                pass
+    if total < 5 * 1024 ** 3:
+        return
+    MB_YESNO, MB_ICONINFORMATION, IDYES = 0x4, 0x40, 6
+    msg = f"Your Downloads folder is {efc.human(total)} again. Open Easy Filer Cleaner to tidy it up?"
+    if ctypes.windll.user32.MessageBoxW(None, msg, "Easy Filer Cleaner", MB_YESNO | MB_ICONINFORMATION) == IDYES:
+        cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve())]
+        subprocess.Popen(cmd)
+
+
+# ---------- web server ----------
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def ok_request(self, q):
+        host = self.headers.get("Host", "")
+        port = self.server.server_address[1]
+        token = self.headers.get("X-Token") or q.get("t", [""])[0]
+        return host in (f"127.0.0.1:{port}", f"localhost:{port}") and secrets.compare_digest(token, TOKEN)
+
+    def send_json(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        if u.path == "/":
+            if not self.ok_request(q):
+                return self.send_error(403)
+            body = (HERE / "efc_ui.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
+        if not self.ok_request(q):
+            return self.send_error(403)
+        if u.path == "/api/state":
+            since = int(q.get("since", ["0"])[0] or 0)
+            with lock:
+                s = {k: state[k] for k in ("status", "scanned", "mode", "error", "scannedAt", "folder")}
+                if state["status"] == "done":
+                    s["items"] = state["items"]
+                elif state["status"] == "scanning":
+                    s["found"], s["foundTotal"] = state["found"][since:], len(state["found"])
+            s["downloads"] = str(efc.default_downloads())
+            s["settings"] = {k: v for k, v in settings.items() if k != "ignored"} | {"ignoredCount": len(settings["ignored"])}
+            drive = efc.default_downloads() if s["mode"] == "downloads" else Path(s["folder"] or Path.home())
+            try:
+                du = shutil.disk_usage(drive)
+                s["disk"] = {"total": du.total, "free": du.free, "drive": (drive.drive or drive.anchor or "/")}
+            except OSError:
+                pass
+            return self.send_json(s)
+        if u.path == "/icon.png":
+            body = (HERE / "icon_preview.png").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
+        if u.path == "/file":
+            return self.send_file(q.get("p", [""])[0])
+        self.send_error(404)
+
+    def send_file(self, p):
+        with lock:
+            item = state["known"].get(p)
+        if not item or item["isDir"] or not item["preview"]:
+            return self.send_error(404)
+        try:
+            size = os.path.getsize(p)
+            f = open(p, "rb")
+        except OSError:
+            return self.send_error(404)
+        with f:
+            start, end = 0, size - 1
+            rng = self.headers.get("Range", "")
+            if rng.startswith("bytes="):  # videos need ranges to load their preview frame
+                a, _, b = rng[6:].split(",")[0].partition("-")
+                start = int(a) if a else max(0, size - int(b or 0))
+                end = min(int(b), size - 1) if a and b else size - 1
+                # Small pieces: a whole 5 GB video streamed slowly kept the file open and blocked deleting it.
+                end = min(end, start + CHUNK - 1)
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            else:
+                self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(p)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+            f.seek(start)
+            left = end - start + 1
+            try:
+                while left > 0:
+                    chunk = f.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if not self.ok_request(parse_qs(u.query)):
+            return self.send_error(403)
+        data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if u.path == "/api/scan":
+            mode = data.get("mode") if data.get("mode") in ("downloads", "pc") else "downloads"
+            if not start_scan(mode, int(data.get("ageDays", 180)), int(data.get("minMb", 500))):
+                return self.send_json({"error": "already scanning"}, 409)
+            return self.send_json({"ok": True})
+        if u.path == "/api/rescan":  # same mode and folder as last time
+            if state["mode"] == "folder" and state["folder"]:
+                ok = start_scan("folder", folder=state["folder"])
+            else:
+                ok = start_scan(state["mode"] or "downloads")
+            return self.send_json({"ok": ok})
+        if u.path == "/api/cancel":
+            state["cancel"] = True
+            return self.send_json({"ok": True})
+        if u.path == "/api/undo":
+            return self.send_json(undo(data.get("action"), data.get("paths", [])))
+        if u.path == "/api/ignore":
+            p = data.get("path", "")
+            with lock:
+                if data.get("undo"):
+                    if p in settings["ignored"]:
+                        settings["ignored"].remove(p)
+                elif p in state["known"] and p not in settings["ignored"]:
+                    settings["ignored"].append(p)
+                elif p not in state["known"]:
+                    return self.send_error(404)
+            save("settings.json", settings)
+            return self.send_json({"ok": True, "ignoredCount": len(settings["ignored"])})
+        if u.path == "/api/settings":
+            for k in ("tourDone", "theme", "reduceMotion"):
+                if k in data:
+                    settings[k] = data[k]
+            if data.get("unhideAll"):
+                settings["ignored"] = []
+            if "reminder" in data and bool(data["reminder"]) != settings["reminder"]:
+                if not set_reminder(bool(data["reminder"])):
+                    return self.send_json({"error": "Windows didn't accept the reminder task"}, 500)
+                settings["reminder"] = bool(data["reminder"])
+            save("settings.json", settings)
+            return self.send_json({"ok": True})
+        if u.path == "/api/act":
+            return self.send_json(act(data.get("action"), data.get("paths", [])))
+        if u.path == "/api/reveal":
+            p = data.get("path", "")
+            with lock:
+                if p not in state["known"]:
+                    return self.send_error(404)
+            if IS_WIN:
+                subprocess.Popen(["explorer", "/select,", p])
+            return self.send_json({"ok": True})
+        self.send_error(404)
+
+
+def on_drop(event):
+    """A folder dragged onto the window: scan just that folder (needs pywebview's full paths)."""
+    for f in event.get("dataTransfer", {}).get("files", []):
+        p = f.get("pywebviewFullPath")
+        if p and os.path.isdir(p):
+            start_scan("folder", folder=p)
+            return
+
+
+def main():
+    if "--remind" in sys.argv:
+        return remind()
+    load_last_scan()
+    srv = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("EFC_PORT", 0))), Handler)
+    url = f"http://127.0.0.1:{srv.server_address[1]}/?t={TOKEN}"
+    if os.environ.get("EFC_NO_BROWSER"):  # for tests
+        print(url, flush=True)
+        return srv.serve_forever()
+    try:
+        import webview  # pywebview: a real window using Windows' built-in Edge WebView2
+    except ImportError:
+        print(f"Easy Filer Cleaner is running at {url}\nClose this window to quit.")
+        webbrowser.open(url)
+        return srv.serve_forever()
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    window = webview.create_window("Easy Filer Cleaner", url, width=1440, height=900, min_size=(980, 640),
+                                   background_color="#060607")
+
+    def hook_drop():
+        window.events.loaded -= hook_drop  # once; a page reload must not add a second handler
+        from webview.dom import DOMEventHandler
+        window.dom.document.events.dragover += DOMEventHandler(lambda e: None, True, True)
+        window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
+    window.events.loaded += hook_drop
+    webview.start()  # returns when the window is closed; the server thread dies with the app
+
+if __name__ == "__main__":
+    main()
