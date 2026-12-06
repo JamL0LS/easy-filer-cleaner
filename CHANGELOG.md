@@ -1,0 +1,18 @@
+# Changelog
+
+Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
+
+## 1.0.3
+- Click a picture or video to open it full size. Videos play with sound, arrow keys move between files, and you can select or keep it right there.
+- New "Empty Recycle Bin" button at the top, so the whole cleanup happens in the app. It asks first, because emptying can't be undone.
+- The app now tells you when a new version is out and can update itself.
+- The top bar fits at the smallest window size.
+
+## 1.0.2
+- Better text and badge colors in the light theme.
+
+## 1.0.1
+- The quick tour's highlight now fits the window when it's resized or maximized.
+
+## 1.0.0
+- First installer release: sorting, Downloads and whole-PC scans, modpack and Steam Workshop finder, previews, undo, light theme, weekly reminder.

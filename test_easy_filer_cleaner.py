@@ -111,3 +111,20 @@ with tempfile.TemporaryDirectory() as t:
     assert efc_app.state["status"] == "done" and len(efc_app.state["items"]) == 1
     efc_app.settings["ignored"] = []
 print("undo / ignore / last-scan checks passed")
+
+# Recycle Bin size and emptying (test stand-in uses the local _test_trash folder)
+trash = efc_app.HERE / "_test_trash"
+trash.mkdir(parents=True, exist_ok=True)
+(trash / "x.bin").write_bytes(b"1234")
+assert efc_app.bin_info() == {"size": 4, "count": 1}, efc_app.bin_info()
+assert efc_app.empty_bin() is None and efc_app.bin_info() == {"size": 0, "count": 0}
+print("recycle bin checks passed")
+
+# Updates: version compare, and never download an installer from outside this app's releases
+assert efc_app.ver("v1.0.10") > efc_app.ver("1.0.9") and not efc_app.ver("1.0.3") > efc_app.ver("v1.0.3")
+real_check = efc_app.check_update
+efc_app.check_update = lambda: {"newer": True, "msi": {"url": "https://evil.example/x.msi", "size": 1, "name": "x.msi"}}
+efc_app.install_update()
+assert efc_app.upd["status"] == "error" and "releases" in efc_app.upd["error"], efc_app.upd
+efc_app.check_update = real_check
+print("update checks passed")

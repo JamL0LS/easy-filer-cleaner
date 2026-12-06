@@ -3,13 +3,15 @@
 Everything runs on your PC; the page talks only to this program on 127.0.0.1.
 Deleting sends files to the Recycle Bin, so you can restore them.
 """
-import ctypes, json, mimetypes, os, secrets, shutil, string, subprocess, sys, threading, time, webbrowser
+import ctypes, json, mimetypes, os, re, secrets, shutil, string, subprocess, sys, threading, time, urllib.error, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
+VERSION = "1.0.3"  # raise with each release, same as the MSI's Version
+UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
 IS_WIN = os.name == "nt"
@@ -25,6 +27,7 @@ CHUNK = 2 * 1024 * 1024
 state = {"status": "idle", "scanned": 0, "items": [], "known": {}, "mode": None, "error": None,
          "found": [], "cancel": False, "removed": {}, "scannedAt": None, "folder": None, "opts": (180, 500)}
 lock = threading.Lock()
+upd = {"status": "idle", "got": 0, "total": 0, "error": None}
 APPDIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "EasyFilerCleaner"
 DEFAULTS = {"tourDone": False, "theme": "dark", "reduceMotion": False, "reminder": False, "ignored": []}
 TASK = "Easy Filer Cleaner weekly reminder"
@@ -276,6 +279,34 @@ def recycle(path):
     return None if rc == 0 and not op.fAnyOperationsAborted else f"Windows error {rc}"
 
 
+def bin_info():
+    """Size and item count of the Recycle Bin on all drives."""
+    if not IS_WIN:  # test stand-in: the local trash folder used by recycle()
+        t = HERE / "_test_trash"
+        files = [f for f in t.rglob("*") if f.is_file()] if t.exists() else []
+        return {"size": sum(f.stat().st_size for f in files), "count": len(list(t.iterdir())) if t.exists() else 0}
+
+    class SHQUERYRBINFO(ctypes.Structure):
+        _pack_ = 1 if ctypes.sizeof(ctypes.c_void_p) == 4 else 8  # shellapi.h packs it to 1 on 32-bit
+        _fields_ = [("cbSize", ctypes.c_uint32), ("i64Size", ctypes.c_int64), ("i64NumItems", ctypes.c_int64)]
+    info = SHQUERYRBINFO(cbSize=ctypes.sizeof(SHQUERYRBINFO))
+    if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info)):
+        return {"size": 0, "count": 0}
+    return {"size": info.i64Size, "count": info.i64NumItems}
+
+
+def empty_bin():
+    """Delete everything in the Recycle Bin for good. Returns None on success, else an error string."""
+    if not IS_WIN:
+        shutil.rmtree(HERE / "_test_trash", ignore_errors=True)
+        return None
+    SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND = 0x1, 0x2, 0x4
+    rc = ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND)
+    if rc and bin_info()["count"]:  # it also fails when the bin was already empty, which is fine
+        return f"Windows error {rc & 0xFFFFFFFF:#x}"
+    return None
+
+
 def who_has(path):
     """Names of programs keeping a file open (Windows Restart Manager). Empty if unknown."""
     if not IS_WIN:
@@ -420,6 +451,61 @@ def save_results():
     save("last_scan.json", snap)
 
 
+# ---------- updates from GitHub Releases ----------
+
+def ver(s):
+    return tuple(int(x) for x in re.findall(r"\d+", s)[:3])
+
+
+def check_update():
+    """Latest GitHub release: is it newer than this copy, and where is its .msi?"""
+    req = urllib.request.Request(f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest",
+                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "EasyFilerCleaner"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            rel = json.load(r)
+    except urllib.error.HTTPError as e:
+        return {"current": VERSION, "error": "No releases found yet" if e.code == 404 else f"GitHub said {e.code}"}
+    except (OSError, ValueError):
+        return {"current": VERSION, "error": "Couldn't reach GitHub. Check your internet."}
+    tag = rel.get("tag_name") or ""
+    msi = next((a for a in rel.get("assets", []) if a.get("name", "").lower().endswith(".msi")), None)
+    return {"current": VERSION, "latest": tag.lstrip("vV"), "newer": bool(tag) and ver(tag) > ver(VERSION),
+            "notes": (rel.get("body") or "")[:3000], "page": rel.get("html_url"),
+            "msi": msi and {"url": msi["browser_download_url"], "size": msi["size"], "name": msi["name"]}}
+
+
+def install_update():
+    """Download the newer .msi, run it, and close so Windows can replace this exe. Runs in a thread."""
+    try:
+        info = check_update()
+        msi = info.get("msi")
+        if info.get("error") or not info.get("newer") or not msi:
+            raise RuntimeError(info.get("error") or "No newer installer to download")
+        # Only ever run an installer from this repo's own release files.
+        if not msi["url"].startswith(f"https://github.com/{UPDATE_REPO}/releases/download/"):
+            raise RuntimeError("The installer link doesn't point at this app's GitHub releases")
+        folder = APPDIR / "update"
+        folder.mkdir(parents=True, exist_ok=True)
+        dest = folder / Path(msi["name"]).name
+        upd.update(status="downloading", got=0, total=msi["size"], error=None)
+        req = urllib.request.Request(msi["url"], headers={"User-Agent": "EasyFilerCleaner"})
+        with urllib.request.urlopen(req, timeout=30) as r, open(dest, "wb") as f:
+            while chunk := r.read(1 << 16):
+                f.write(chunk)
+                upd["got"] += len(chunk)
+        if dest.stat().st_size != msi["size"]:
+            raise RuntimeError("The download was cut off. Try again.")
+        upd["status"] = "installing"
+        if IS_WIN:
+            installed = Path(os.environ.get("ProgramW6432", os.environ.get("ProgramFiles", r"C:\Program Files"))) / "Easy Filer Cleaner" / "Easy Filer Cleaner.exe"
+            # /passive: progress bar only. Reopen the app once the installer is done.
+            subprocess.Popen(f'cmd /c msiexec /i "{dest}" /passive && start "" "{installed}"', creationflags=0x08000000)
+            threading.Timer(1.5, lambda: os._exit(0)).start()  # let go of this exe so the installer can replace it
+    except Exception as e:  # anything here must reach the page, not kill the thread silently
+        upd.update(status="error", error=str(e))
+
+
 # ---------- settings, reminder ----------
 
 def set_reminder(on):
@@ -514,6 +600,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             return self.wfile.write(body)
+        if u.path == "/api/update":
+            return self.send_json(check_update())
+        if u.path == "/api/update/status":
+            return self.send_json(upd)
+        if u.path == "/api/bin":
+            return self.send_json(bin_info())
         if u.path == "/file":
             return self.send_file(q.get("p", [""])[0])
         self.send_error(404)
@@ -602,6 +694,15 @@ class Handler(BaseHTTPRequestHandler):
                 settings["reminder"] = bool(data["reminder"])
             save("settings.json", settings)
             return self.send_json({"ok": True})
+        if u.path == "/api/update":
+            if upd["status"] in ("downloading", "installing"):
+                return self.send_json({"error": "already updating"}, 409)
+            upd.update(status="downloading", got=0, total=0, error=None)
+            threading.Thread(target=install_update, daemon=True).start()
+            return self.send_json({"ok": True})
+        if u.path == "/api/emptybin":
+            err = empty_bin()
+            return self.send_json({"error": err} if err else bin_info(), 500 if err else 200)
         if u.path == "/api/act":
             return self.send_json(act(data.get("action"), data.get("paths", [])))
         if u.path == "/api/reveal":

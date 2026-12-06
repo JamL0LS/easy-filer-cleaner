@@ -1,0 +1,50 @@
+# Push a tag like v1.0.3 to build the exe and .msi and publish a GitHub Release.
+# The tag must match VERSION in efc_app.py, and CHANGELOG.md needs a "## 1.0.3" section for the notes.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check the tag matches the app's version
+        shell: bash
+        run: |
+          v=$(python -c "import re; print(re.search(r'VERSION = \"(.+?)\"', open('efc_app.py').read())[1])")
+          [ "$v" = "${GITHUB_REF_NAME#v}" ] || { echo "::error::efc_app.py VERSION is $v but the tag is $GITHUB_REF_NAME"; exit 1; }
+      - run: python -m pip install pywebview pyinstaller
+      - run: python -m PyInstaller --noconfirm --onefile --windowed --name "Easy Filer Cleaner" --icon icon.ico --add-data "efc_ui.html;." --add-data "icon_preview.png;." efc_app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: dist/Easy Filer Cleaner.exe
+
+  release:
+    needs: exe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 test_easy_filer_cleaner.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe
+          path: dist
+      - run: sudo apt-get update && sudo apt-get install -y wixl
+      - name: Build the .msi and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          msi="Easy Filer Cleaner Setup $v.msi"
+          wixl -a x64 -D Version="$v" -D ExePath="dist/Easy Filer Cleaner.exe" -o "$msi" installer.wxs
+          awk -v v="$v" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "::error::CHANGELOG.md has no '## $v' section"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" "$msi" --title "Easy Filer Cleaner $v" --notes-file notes.md
