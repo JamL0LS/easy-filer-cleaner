@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.11"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.12"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
@@ -544,7 +544,6 @@ def check_update():
 
 UPGRADE_CODE = "{74ECCD0B-DC6F-4A68-B03A-A151409473A5}"  # installer.wxs UpgradeCode
 USER_EXE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Programs" / "Easy Filer Cleaner" / "Easy Filer Cleaner.exe"
-MACHINE_EXE = Path(os.environ.get("ProgramW6432", os.environ.get("ProgramFiles", r"C:\Program Files"))) / "Easy Filer Cleaner" / "Easy Filer Cleaner.exe"
 
 
 def machine_product_code():
@@ -561,13 +560,13 @@ def machine_product_code():
     return None
 
 
-def update_command(dest, old, user_exe, machine_exe):
-    """/passive: progress bar only. Then, if this update moved the app to a per-user install (no admin
-    needed for later updates), remove the old all-users copy (one admin prompt), and reopen the app."""
-    cleanup = f' & (if exist "{user_exe}" msiexec /x {old} /passive)' if old else ""
-    reopen = f' & (if exist "{user_exe}" (start "" "{user_exe}") else (start "" "{machine_exe}"))'
+def update_command(dest, old, user_exe):
+    """/passive: progress bar only. Then, if an all-users copy from before 1.0.8 is still there, remove it
+    (one admin prompt), and reopen the app. Every installer since 1.0.8 is per-user, so reopen that exe."""
+    # start /wait: cmd doesn't reliably wait for msiexec otherwise, and the reopen ran before the install finished
+    cleanup = f' & (if exist "{user_exe}" start "" /wait msiexec /x {old} /passive)' if old else ""
     # /lia: a short log with the time of each install step, next to the download, to see what is slow
-    return f'cmd /c msiexec /i "{dest}" /passive /lia "{dest}.log"{cleanup}{reopen}'
+    return f'cmd /c start "" /wait msiexec /i "{dest}" /passive /lia "{dest}.log"{cleanup} & start "" "{user_exe}"'
 
 
 def install_update():
@@ -597,7 +596,7 @@ def install_update():
             # temp folder (gone once we exit): "Failed to load Python DLL ... _MEI...\python313.dll".
             env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEI", "_PYI"))}
             env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-            subprocess.Popen(update_command(dest, machine_product_code(), USER_EXE, MACHINE_EXE), creationflags=0x08000000, env=env)
+            subprocess.Popen(update_command(dest, machine_product_code(), USER_EXE), creationflags=0x08000000, env=env)
             threading.Timer(1.5, lambda: os._exit(0)).start()  # let go of this exe so the installer can replace it
     except Exception as e:  # anything here must reach the page, not kill the thread silently
         upd.update(status="error", error=str(e))

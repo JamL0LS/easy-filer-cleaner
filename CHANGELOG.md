@@ -2,6 +2,10 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.12
+- Really fixes "Failed to load Python DLL" after updating: the installer now copies every file, including the Python DLLs it kept skipping.
+- After an update the app reopens from its own folder and waits for the install to finish first, instead of sometimes looking for the old Program Files copy.
+
 ## 1.0.11
 - Fixes "Failed to load Python DLL" after updating: the installer skipped files that hadn't changed and then the old version's removal deleted them. All files are now always copied.
 
