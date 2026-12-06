@@ -114,6 +114,8 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 .zoom{position:absolute;z-index:1;display:none;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#fff;padding:4px 10px;border-radius:4px;background:#000c;opacity:0;transition:opacity .2s}
 .thumb.has .zoom,.thumb.aud .zoom{display:flex}.thumb.has:hover .zoom,.thumb.aud:hover .zoom{opacity:1}
 .thumb.aud .zoom{bottom:10px}
+.viewer .doc{display:block;width:min(900px,86vw);height:74vh;border:1px solid var(--line2);border-radius:4px;background:#fff}
+.viewer .doc.txt{background:var(--panel);color:var(--text);margin:0;padding:16px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12.5px/1.5 Consolas,"Cascadia Mono",monospace;text-align:left}
 .viewer .aud-stage{width:min(480px,86vw);padding:36px 24px;border-radius:8px;background:var(--panel);border:1px solid var(--line2);display:grid;gap:18px;justify-items:center}
 .viewer .aud-stage .badge{position:static}.viewer .aud-stage audio{width:100%}
 .viewer{position:fixed;inset:0;z-index:65;background:#000e;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;opacity:0;pointer-events:none;transition:opacity .25s}
@@ -296,7 +298,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
         </select>
         <select id="fmt" aria-label="Only show this format"><option value="">All formats</option></select>
         <button class="btn small" id="groupBtn" aria-pressed="false">Group similar</button>
-        <span class="tb-note">Click a picture, video or song to open it · Click elsewhere to select · Shift-click for a range · Ctrl+A for all</span>
+        <span class="tb-note">Click a preview to open it · Click elsewhere to select · Shift-click for a range · Ctrl+A for all</span>
       </div>
       <div class="scroll" id="scroll"><div id="body"></div></div>
       <div class="bar" id="bar">
@@ -324,7 +326,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
   <button class="vnav vprev" id="vPrev" aria-label="Previous">‹</button><button class="vnav vnext" id="vNext" aria-label="Next">›</button>
   <div class="stage" id="vStage"></div>
   <div class="vinfo"><b id="vName"></b><span id="vSub"></span></div>
-  <div class="vacts"><button class="btn" id="vReveal">Show in folder</button><button class="btn danger" id="vPick"></button></div>
+  <div class="vacts"><button class="btn" id="vOpen">Open in its app</button><button class="btn" id="vReveal">Show in folder</button><button class="btn danger" id="vPick"></button></div>
 </div>
 <div class="drop" id="drop">Drop a folder to scan just that folder</div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -530,7 +532,7 @@ function card(i, k){
   const flag = i.inUse ? `<span class="flag w">In use</span>` : i.warn ? `<span class="flag w">Check this</span>` : i.isDir ? `<span class="flag s">${esc(i.launcher)}</span>` : "";
   const w = why(i);
   el.innerHTML = `<span class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>${flag}
-    <div class="thumb${i.preview === "audio" ? " aud" : ""}"><span class="badge" style="--c:${c}">${esc(badge)}</span>${thumb}${i.preview ? `<span class="zoom">${i.preview === "video" ? "▶ Watch" : i.preview === "audio" ? "▶ Listen" : "View"}</span>` : ""}</div>
+    <div class="thumb${["audio", "pdf", "text", "archive"].includes(i.preview) ? " aud" : ""}"><span class="badge" style="--c:${c}">${esc(badge)}</span>${thumb}${i.preview ? `<span class="zoom">${{video: "▶ Watch", audio: "▶ Listen", text: "Peek", archive: "See inside"}[i.preview] || "View"}</span>` : ""}</div>
     <div class="meta"><div class="name">${esc(i.name)}</div>
       <div class="sub"><span>${human(i.size)}</span><span>${esc(FMT[i.format] || label(i.category))}</span></div>
       ${w ? `<div class="why ${i.inUse||i.warn?"w":""}">${esc(w)}</div>` : ""}
@@ -677,22 +679,39 @@ function openViewer(i){ vList = list.filter(x => x.preview && !x.isDir); vAt = v
 function showViewer(){
   const i = vList[vAt], src = `/file?t=${T}&p=${encodeURIComponent(i.path)}`;
   closeMedia();
-  $("#vStage").innerHTML = i.preview === "video" ? `<video controls autoplay src="${src}"></video>`
-    : i.preview === "audio" ? `<div class="aud-stage"><span class="badge" style="--c:${COLORS.Audio}">${esc(i.format)}</span><audio controls autoplay src="${src}"></audio></div>`
+  const k = i.preview;
+  $("#vStage").innerHTML = k === "video" ? `<video controls autoplay src="${src}"></video>`
+    : k === "audio" ? `<div class="aud-stage"><span class="badge" style="--c:${COLORS.Audio}">${esc(i.format)}</span><audio controls autoplay src="${src}"></audio></div>`
+    : k === "pdf" ? `<iframe class="doc" title="${esc(i.name)}" src="${src}"></iframe>`
+    : k === "text" || k === "archive" ? `<div class="doc txt muted">Loading…</div>`
     : `<img alt="${esc(i.name)}" src="${src}">`;
+  // Formats the window can't decode (some .mov/.mkv codecs) say so instead of showing a blank box
+  const m = $("#vStage").querySelector("video,audio,img");
+  if (m) m.onerror = () => { $("#vStage").innerHTML = `<div class="doc txt muted">This ${k === "img" ? "picture" : "file"} can't play inside the app. Use "Open in its app" below.</div>` };
+  if (k === "text" || k === "archive") loadDoc(i, k);
   $("#vName").textContent = i.name;
   $("#vSub").textContent = `${human(i.size)} · ${i.parent} · ${vAt + 1} of ${vList.length}`;
   $("#vPick").textContent = sel.has(i.path) ? "✓ Will be deleted (click to keep)" : "Select to delete";
   $("#vPick").classList.toggle("danger", !sel.has(i.path));
   $("#vPrev").hidden = vAt === 0; $("#vNext").hidden = vAt === vList.length - 1;
 }
+async function loadDoc(i, k){
+  const r = await api(`/api/${k === "text" ? "peek" : "contents"}?p=${encodeURIComponent(i.path)}`).catch(() => ({error: "Couldn't read it"}));
+  const box = $("#vStage .txt"); if (!box || vList[vAt] !== i) return;  // moved on to another file meanwhile
+  box.classList.remove("muted");
+  if (r.error) { box.textContent = r.error; return }
+  if (k === "text") { box.textContent = r.text + (r.truncated ? "\n\n… (only the start is shown)" : ""); return }
+  box.textContent = `${r.count} file${r.count === 1 ? "" : "s"} inside\n\n` +
+    r.entries.map(([n, size]) => size == null ? n : `${n}   (${human(size)})`).join("\n") + (r.count > r.entries.length ? `\n… and ${r.count - r.entries.length} more` : "");
+}
 // Let go of the file, or Windows can't delete it while the video is still loaded.
-const closeMedia = () => $("#vStage").querySelectorAll("video,audio,img").forEach(m => { m.removeAttribute("src"); if (m.load) m.load() });
+const closeMedia = () => $("#vStage").querySelectorAll("video,audio,img,iframe").forEach(m => { m.removeAttribute("src"); if (m.load) m.load() });
 function closeViewer(){ closeMedia(); $("#vStage").innerHTML = ""; $("#viewer").classList.remove("on") }
 const vGo = d => { const n = vAt + d; if (n >= 0 && n < vList.length){ vAt = n; showViewer() } };
 $("#vClose").onclick = closeViewer; $("#vPrev").onclick = () => vGo(-1); $("#vNext").onclick = () => vGo(1);
 $("#viewer").onclick = e => { if (e.target.id === "viewer") closeViewer() };
 $("#vReveal").onclick = () => api("/api/reveal", {path: vList[vAt].path});
+$("#vOpen").onclick = () => api("/api/open", {path: vList[vAt].path});
 $("#vPick").onclick = () => { const p = vList[vAt].path; sel.has(p) ? sel.delete(p) : sel.add(p); syncCards(); updateBar(); showViewer() };
 document.addEventListener("keydown", e => { if (!$("#viewer").classList.contains("on")) return;
   if (e.key === "Escape") closeViewer(); else if (e.key === "ArrowLeft") vGo(-1); else if (e.key === "ArrowRight") vGo(1) });

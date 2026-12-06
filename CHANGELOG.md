@@ -3,6 +3,11 @@
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
 ## 1.0.6
+- Open PDFs right in the app.
+- Peek at text and code files (.txt, .log, .json, .py, .md and more).
+- See what's inside .zip, .rar, .7z, .iso and other archives without extracting them.
+- More formats preview: .jfif, .apng, .cur pictures and .mkv, .ogv videos.
+- New "Open in its app" button in the viewer, for anything the app can't play itself.
 - Fixed the "Failed to load Python DLL" error when the app reopened itself after an update.
 
 ## 1.0.5

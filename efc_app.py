@@ -3,7 +3,7 @@
 Everything runs on your PC; the page talks only to this program on 127.0.0.1.
 Deleting sends files to the Recycle Bin, so you can restore them.
 """
-import ctypes, json, mimetypes, os, re, secrets, shutil, string, subprocess, sys, threading, time, urllib.error, urllib.request, webbrowser
+import ctypes, json, mimetypes, os, re, secrets, shutil, string, subprocess, sys, threading, time, urllib.error, urllib.request, webbrowser, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -15,9 +15,16 @@ UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release h
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
 IS_WIN = os.name == "nt"
-PREVIEW_IMG = {"jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "ico", "avif"}
-PREVIEW_VID = {"mp4", "webm", "m4v", "mov"}
-PREVIEW_AUD = {"mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba"}  # what WebView2 can play
+# What the app window (Edge WebView2) can show. Anything else gets "Open in its app".
+PREVIEW_IMG = {"jpg", "jpeg", "jfif", "pjpeg", "png", "apng", "gif", "webp", "bmp", "svg", "ico", "cur", "avif"}
+PREVIEW_VID = {"mp4", "webm", "m4v", "mov", "mkv", "ogv"}  # mov/mkv play when they hold H.264/VP9; else the viewer says so
+PREVIEW_AUD = {"mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba"}
+PREVIEW_TXT = {"txt", "log", "md", "csv", "tsv", "json", "xml", "yaml", "yml", "toml", "ini", "cfg", "conf", "properties",
+               "py", "js", "ts", "jsx", "tsx", "html", "htm", "css", "bat", "cmd", "ps1", "sh", "c", "h", "cpp", "hpp",
+               "cs", "java", "kt", "go", "rs", "lua", "rb", "php", "sql", "srt", "vtt", "nfo", "reg", "gitignore"}
+PREVIEW_ARC = {"zip", "jar", "mrpack", "7z", "rar", "tar", "tgz", "gz", "xz", "bz2", "cab", "iso"}
+ZIP_LIKE = {"zip", "jar", "mrpack"}
+PEEK_BYTES = 64 * 1024
 SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin",
              "system volume information", "appdata", "node_modules", ".git", "steamapps",
              "recovery", "$windows.~bt", "$windows.~ws", "onedrivetemp"}
@@ -72,8 +79,48 @@ def item_for(path, st, reasons, select, is_dir=False, size=None):
         "size": st.st_size if size is None else size, "category": cat, "format": fmt,
         "modified": st.st_mtime, "opened": st.st_atime, "created": st.st_ctime,
         "reasons": reasons, "selected": select, "warn": False, "isDir": is_dir,
-        "preview": "img" if ext in PREVIEW_IMG else "video" if ext in PREVIEW_VID else "audio" if ext in PREVIEW_AUD else None,
+        "preview": preview_kind(ext),
     }
+
+
+def preview_kind(ext):
+    for kind, exts in (("img", PREVIEW_IMG), ("video", PREVIEW_VID), ("audio", PREVIEW_AUD), ("pdf", {"pdf"}),
+                       ("text", PREVIEW_TXT), ("archive", PREVIEW_ARC)):
+        if ext in exts:
+            return kind
+    return None
+
+
+def peek_text(path):
+    """The start of a text file, for the viewer."""
+    with open(path, "rb") as f:
+        data = f.read(PEEK_BYTES + 1)
+    return {"text": data[:PEEK_BYTES].decode("utf-8", "replace"), "truncated": len(data) > PEEK_BYTES}
+
+
+def archive_list(path, limit=500):
+    """Names inside an archive without extracting it: zipfile for zips, Windows' own tar.exe for 7z/rar/iso."""
+    ext = Path(path).suffix.lower().lstrip(".")
+    try:
+        if ext in ZIP_LIKE:
+            with zipfile.ZipFile(path) as z:
+                files = [i for i in z.infolist() if not i.is_dir()]
+                return {"count": len(files), "entries": [[i.filename, i.file_size] for i in files[:limit]]}
+        tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tar.exe"
+        r = subprocess.run([str(tar) if tar.exists() else "tar", "-tf", path], capture_output=True, timeout=30,
+                           creationflags=0x08000000 if IS_WIN else 0)
+        if r.returncode:
+            raise ValueError("tar couldn't read it")
+        names = [n for n in r.stdout.decode("utf-8", "replace").splitlines() if n and not n.endswith("/")]
+        return {"count": len(names), "entries": [[n, None] for n in names[:limit]]}
+    except (OSError, ValueError, zipfile.BadZipFile, subprocess.TimeoutExpired, RuntimeError):
+        return {"error": "Couldn't look inside this archive. It may be damaged, password-protected or a type Windows can't read."}
+
+
+def open_file(path):
+    """Open with the program Windows uses for this file type."""
+    if IS_WIN:
+        os.startfile(path)
 
 
 def add_warnings(items):
@@ -609,6 +656,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(check_update())
         if u.path == "/api/update/status":
             return self.send_json(upd)
+        if u.path in ("/api/peek", "/api/contents"):
+            with lock:
+                item = state["known"].get(q.get("p", [""])[0])
+            want = "text" if u.path == "/api/peek" else "archive"
+            if not item or item["preview"] != want:
+                return self.send_error(404)
+            try:
+                return self.send_json(peek_text(item["path"]) if want == "text" else archive_list(item["path"]))
+            except OSError as e:
+                return self.send_json({"error": f"Couldn't read it: {e.strerror or e}"})
         if u.path == "/api/bin":
             return self.send_json(bin_info())
         if u.path == "/file":
@@ -618,7 +675,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_file(self, p):
         with lock:
             item = state["known"].get(p)
-        if not item or item["isDir"] or not item["preview"]:
+        if not item or item["isDir"] or item["preview"] not in ("img", "video", "audio", "pdf"):
             return self.send_error(404)
         try:
             size = os.path.getsize(p)
@@ -710,6 +767,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": err} if err else bin_info(), 500 if err else 200)
         if u.path == "/api/act":
             return self.send_json(act(data.get("action"), data.get("paths", [])))
+        if u.path == "/api/open":
+            p = data.get("path", "")
+            with lock:
+                if p not in state["known"]:
+                    return self.send_error(404)
+            open_file(p)
+            return self.send_json({"ok": True})
         if u.path == "/api/reveal":
             p = data.get("path", "")
             with lock:

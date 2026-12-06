@@ -128,3 +128,20 @@ efc_app.install_update()
 assert efc_app.upd["status"] == "error" and "releases" in efc_app.upd["error"], efc_app.upd
 efc_app.check_update = real_check
 print("update checks passed")
+
+# Previews: kinds, text peek, archive listing
+import tempfile, zipfile
+assert efc_app.preview_kind("pdf") == "pdf" and efc_app.preview_kind("py") == "text" and efc_app.preview_kind("7z") == "archive"
+assert efc_app.preview_kind("mkv") == "video" and efc_app.preview_kind("docx") is None
+with tempfile.TemporaryDirectory() as d:
+    t = Path(d) / "big.txt"
+    t.write_bytes(b"a" * (efc_app.PEEK_BYTES + 10))
+    r = efc_app.peek_text(t)
+    assert r["truncated"] and len(r["text"]) == efc_app.PEEK_BYTES
+    z = Path(d) / "p.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("dir/", ""); zf.writestr("dir/a.txt", "hi")
+    assert efc_app.archive_list(z) == {"count": 1, "entries": [["dir/a.txt", 2]]}
+    (Path(d) / "bad.zip").write_bytes(b"not a zip")
+    assert "error" in efc_app.archive_list(Path(d) / "bad.zip")
+print("preview checks passed")
