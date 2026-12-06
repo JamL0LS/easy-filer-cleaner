@@ -8,7 +8,7 @@
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description="Easy Filer Cleaner installer" Comments="Sorts and cleans up loose files"/>
     <Media Id="1" Cabinet="app.cab" EmbedCab="yes"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Easy Filer Cleaner is already installed."/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Easy Filer Cleaner is already installed."/>
 
     <Icon Id="AppIcon" SourceFile="icon.ico"/>
     <Property Id="ARPPRODUCTICON" Value="AppIcon"/>

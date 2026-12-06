@@ -2,6 +2,10 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.5
+- "Check now" button for updates in Settings, which also shows the version you have.
+- Reinstalling the same version replaces it instead of adding a second copy.
+
 ## 1.0.4
 - Listen to music and sound files: click one to play it in the viewer.
 - New format filter next to the sort menu, to show only .pdf, only .mp3, or any other format.

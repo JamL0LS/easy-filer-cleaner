@@ -274,6 +274,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
       <div class="prow"><div>Reduce motion<small>Turn animations off</small></div><button class="sw" role="switch" id="swMotion" aria-checked="false" aria-label="Reduce motion"></button></div>
       <div class="prow"><div>Weekly reminder<small>Saturdays, if Downloads is over 5 GB</small></div><button class="sw" role="switch" id="swRemind" aria-checked="false" aria-label="Weekly reminder"></button></div>
       <div class="prow"><div>Hidden files<small id="hidCount">None hidden</small></div><button class="btn small" id="unhide">Show again</button></div>
+      <div class="prow"><div>Updates<small id="verText">Easy Filer Cleaner</small></div><button class="btn small" id="checkUpd">Check now</button></div>
       <div class="prow"><div>Quick tour<small>The three tips from the first start</small></div><button class="btn small" id="tourAgain">Show</button></div>
     </div>
   </header>
@@ -714,8 +715,13 @@ $("#binBtn").onclick = async () => {
 refreshBin(); setInterval(refreshBin, 15000);
 
 // ----- "New update" pop-up, top right, when GitHub has a newer release -----
-async function checkUpdate(){
+async function checkUpdate(manual){
   const u = await api("/api/update").catch(() => null);
+  if (u) $("#verText").textContent = `You have version ${u.current}`;
+  if (manual){
+    if (!u || u.error) toast(u ? u.error : "Couldn't check for updates", true);
+    else if (!u.newer || !u.msi) toast(`You're on the newest version (${u.current})`);
+  }
   if (!u || !u.newer || !u.msi || $("#upd")) return;
   const el = document.createElement("div"); el.className = "upd"; el.id = "upd"; el.setAttribute("role", "alert");
   el.innerHTML = `<h4>New update: version ${esc(u.latest)}</h4><p>${esc(u.notes || `You have ${u.current}.`)}</p>
@@ -777,6 +783,8 @@ $("#swTheme").onclick = () => setSetting("theme", settings.theme === "light" ? "
 $("#swMotion").onclick = () => setSetting("reduceMotion", !settings.reduceMotion);
 $("#swRemind").onclick = () => setSetting("reminder", !settings.reminder).then(() => settings.reminder && toast("Weekly reminder is on"));
 $("#unhide").onclick = async () => { await api("/api/settings", {unhideAll: true}); settings.ignoredCount = 0; applySettings(); toast("Hidden files will show up in your next scan") };
+$("#checkUpd").onclick = async () => { const b = $("#checkUpd"); b.disabled = true; b.textContent = "Checking…";
+  await checkUpdate(true); b.disabled = false; b.textContent = "Check now"; $("#pop").classList.remove("on") };
 $("#tourAgain").onclick = () => { $("#pop").classList.remove("on"); tour(0) };
 
 // ----- first-run tour -----
