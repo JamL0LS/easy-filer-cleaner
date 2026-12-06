@@ -2,6 +2,9 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.16
+- Fixes clicking a folder only selecting it: folders from a scan saved by an older version now open their "See inside" list too, without needing a rescan.
+
 ## 1.0.15
 - Each file's buttons now sit at the top of its card: Never suggest, Show in folder, and a small red button that moves just that file to the Recycle Bin (with Undo).
 - Click a folder (like an unzipped download or a modpack) to see what's inside before deleting it, biggest files first.

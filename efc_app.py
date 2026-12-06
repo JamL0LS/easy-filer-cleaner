@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.15"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.16"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
@@ -351,6 +351,9 @@ def load_last_scan():
     last = load("last_scan.json", None)
     if last and last.get("items") is not None:
         items = [i for i in last["items"] if os.path.exists(i["path"]) and i["path"] not in settings["ignored"]]
+        for i in items:  # saved before folders could be opened (1.0.14 and older)
+            if i.get("isDir"):
+                i["preview"] = "folder"
         finish(items, last.get("mode"), last.get("at"), last.get("folder"))
 
 

@@ -203,3 +203,11 @@ with tempfile.TemporaryDirectory() as d:
     (Path(d) / "sub").mkdir(); (Path(d) / "sub" / "big.bin").write_bytes(b"x" * 50); (Path(d) / "a.txt").write_text("hi")
     assert efc_app.folder_list(d) == {"count": 2, "entries": [[os.path.join("sub", "big.bin"), 50], ["a.txt", 2]]}
 print("folder peek checks passed")
+
+# Folders in a scan saved by an older version can still be opened
+with tempfile.TemporaryDirectory() as d:
+    efc_app.APPDIR = Path(d)
+    efc_app.save("last_scan.json", {"items": [{"path": d, "isDir": True, "preview": None}], "mode": "downloads", "at": 1})
+    efc_app.load_last_scan()
+    assert efc_app.state["items"][0]["preview"] == "folder"
+print("old saved scan checks passed")
