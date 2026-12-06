@@ -2,6 +2,10 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.15
+- Each file's buttons now sit at the top of its card: Never suggest, Show in folder, and a small red button that moves just that file to the Recycle Bin (with Undo).
+- Click a folder (like an unzipped download or a modpack) to see what's inside before deleting it, biggest files first.
+
 ## 1.0.14
 - Drag a box with the mouse to select many files at once. Starting the drag on a ticked file unticks instead.
 - New "Move to…" button: moves everything selected to any folder you pick, on any drive, in one go. You can undo it right after.

@@ -145,8 +145,12 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 .why{font-size:12px;color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .why.w{color:var(--warn)}
 .loc{display:flex;align-items:center;gap:5px;color:var(--faint);font-size:11.5px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hov{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;opacity:0;transform:translateY(4px);transition:.2s var(--ease)}
+.hov{position:absolute;right:8px;top:8px;z-index:3;display:flex;gap:6px;opacity:0;transform:translateY(-4px);transition:.2s var(--ease)}
 .card:hover .hov,.card:focus-within .hov{opacity:1;transform:none}
+.card:hover .flag,.card:focus-within .flag{opacity:0}
+.hov button.ico,.hov button.bin{padding:3px 6px;display:grid;place-items:center}
+.hov button.bin{background:var(--danger);border-color:var(--danger);color:#fff}
+.hov button.bin:hover{filter:brightness(1.15);background:var(--danger)}
 .hov button{font-size:11px;padding:3px 7px;white-space:nowrap;border-radius:4px;background:var(--card2);border:1px solid var(--line2)}
 .hov button:hover{background:var(--hover)}
 
@@ -559,17 +563,18 @@ function card(i, k){
   const flag = i.inUse ? `<span class="flag w">In use</span>` : i.warn ? `<span class="flag w">Check this</span>` : i.launcher ? `<span class="flag s">${esc(i.launcher)}</span>` : "";
   const w = why(i);
   el.innerHTML = `<span class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>${flag}
-    <div class="thumb${["audio", "pdf", "text", "archive"].includes(i.preview) ? " aud" : ""}"><span class="badge" style="--c:${c}">${esc(badge)}</span>${thumb}${i.preview ? `<span class="zoom">${{video: "▶ Watch", audio: "▶ Listen", text: "Peek", archive: "See inside"}[i.preview] || "View"}</span>` : ""}</div>
+    <div class="thumb${["audio", "pdf", "text", "archive", "folder"].includes(i.preview) ? " aud" : ""}"><span class="badge" style="--c:${c}">${esc(badge)}</span>${thumb}${i.preview ? `<span class="zoom">${{video: "▶ Watch", audio: "▶ Listen", text: "Peek", archive: "See inside", folder: "See inside"}[i.preview] || "View"}</span>` : ""}</div>
     <div class="meta"><div class="name">${esc(i.name)}</div>
       <div class="sub"><span>${human(i.size)}</span><span>${esc(FMT[i.format] || label(i.category))}</span></div>
       ${w ? `<div class="why ${i.inUse||i.warn?"w":""}">${esc(w)}</div>` : ""}
       <div class="loc" title="${esc(i.parent)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h6l2 2h10v10H3z"/></svg>${esc(i.parentName || i.parent)}</div></div>
-    <div class="hov"><button data-a="hide" title="Never suggest this again">Never suggest</button><button data-a="reveal">Show in folder</button></div>`;
+    <div class="hov"><button data-a="hide" title="Never suggest this again">Never suggest</button><button data-a="reveal" class="ico" title="Show in folder" aria-label="Show ${esc(i.name)} in its folder"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 7h6l2 2h10v10H3z"/></svg></button><button data-a="bin" class="bin" title="Move just this one to the Recycle Bin" aria-label="Move ${esc(i.name)} to the Recycle Bin"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>`;
   el.querySelectorAll("[data-src]").forEach(m => thumbObs.observe(m));
   el.onclick = e => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "reveal") return api("/api/reveal", {path: i.path});
     if (a === "hide") return hide(i, el);
+    if (a === "bin") return run("recycle", [i]);
     if (e.target.closest(".thumb.has,.thumb.aud") && !e.shiftKey) return openViewer(i);
     pick(i, e.shiftKey);
   };
@@ -661,15 +666,15 @@ function confirmBox(title, text, yes, arr){
     $("#modal").onkeydown = e => { if (e.key === "Escape") done(false) };
   });
 }
-async function run(action){
-  const arr = items.filter(i => sel.has(i.path)), size = human(sum(arr));
+async function run(action, one){  // one: the single card's bin button, no confirm box since Undo is right there
+  const arr = one || items.filter(i => sel.has(i.path)), size = human(sum(arr));
   let target = null;
   if (action === "move"){
     const r = await api("/api/pickfolder", {});
     if (r.error) return toast(r.error, true);
     if (!(target = r.path)) return;  // picker closed
   }
-  const ok = action === "move"
+  const ok = one ? true : action === "move"
     ? await confirmBox(`Move ${arr.length} item${arr.length>1?"s":""} to ${target}?`, `${size} in all. Moving to another drive copies first, so big folders can take a while. You can undo right after.`, "Move", arr)
     : action === "recycle"
     ? await confirmBox(`Move ${arr.length} item${arr.length>1?"s":""} to the Recycle Bin?`, `This frees ${size}. You can undo right after, or restore them from the Recycle Bin later.`, "Move to Recycle Bin", arr)
@@ -696,7 +701,7 @@ async function run(action){
   document.querySelectorAll(".card").forEach(c => { if (gone.has(c._item.path)) c.classList.add("gone") });
   setTimeout(() => { items = items.filter(i => !gone.has(i.path)); gone.forEach(p => sel.delete(p)); renderSide(); render(); updateBar() }, 350);
   if (done.length){
-    if (action === "recycle") celebrate(sum(goneItems), done.length);
+    if (action === "recycle" && !one) celebrate(sum(goneItems), done.length);
     toast(action === "recycle" ? `Moved ${done.length} to the Recycle Bin` : action === "move" ? `Moved ${done.length} to ${target}` : `Sorted ${done.length} files`, false, {label: "Undo", run: async () => {
       const r = await api("/api/undo", {action, paths: done});
       items.push(...r.restored); renderSide(); render(); updateBar();
@@ -750,7 +755,7 @@ $("#moveBtn").onclick = () => run("move");
 
 // ----- full-size viewer for pictures and videos -----
 let vList = [], vAt = 0;
-function openViewer(i){ vList = list.filter(x => x.preview && !x.isDir); vAt = vList.indexOf(i); showViewer(); $("#viewer").classList.add("on"); $("#vClose").focus() }
+function openViewer(i){ vList = list.filter(x => x.preview); vAt = vList.indexOf(i); showViewer(); $("#viewer").classList.add("on"); $("#vClose").focus() }
 function showViewer(){
   const i = vList[vAt], src = `/file?t=${T}&p=${encodeURIComponent(i.path)}`;
   closeMedia();
@@ -758,12 +763,12 @@ function showViewer(){
   $("#vStage").innerHTML = k === "video" ? `<video controls autoplay src="${src}"></video>`
     : k === "audio" ? `<div class="aud-stage"><span class="badge" style="--c:${COLORS.Audio}">${esc(i.format)}</span><audio controls autoplay src="${src}"></audio></div>`
     : k === "pdf" ? `<iframe class="doc" title="${esc(i.name)}" src="${src}"></iframe>`
-    : k === "text" || k === "archive" ? `<div class="doc txt muted">Loading…</div>`
+    : ["text", "archive", "folder"].includes(k) ? `<div class="doc txt muted">Loading…</div>`
     : `<img alt="${esc(i.name)}" src="${src}">`;
   // Formats the window can't decode (some .mov/.mkv codecs) say so instead of showing a blank box
   const m = $("#vStage").querySelector("video,audio,img");
   if (m) m.onerror = () => { $("#vStage").innerHTML = `<div class="doc txt muted">This ${k === "img" ? "picture" : "file"} can't play inside the app. Use "Open in its app" below.</div>` };
-  if (k === "text" || k === "archive") loadDoc(i, k);
+  if (["text", "archive", "folder"].includes(k)) loadDoc(i, k);
   $("#vName").textContent = i.name;
   $("#vSub").textContent = `${human(i.size)} · ${i.parent} · ${vAt + 1} of ${vList.length}`;
   $("#vPick").textContent = sel.has(i.path) ? "✓ Will be deleted (click to keep)" : "Select to delete";

@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.14"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.15"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
@@ -79,7 +79,7 @@ def item_for(path, st, reasons, select, is_dir=False, size=None, cat="Modpacks &
         "size": st.st_size if size is None else size, "category": cat, "format": fmt,
         "modified": st.st_mtime, "opened": st.st_atime, "created": st.st_ctime,
         "reasons": reasons, "selected": select, "warn": False, "isDir": is_dir,
-        "preview": None if is_dir else preview_kind(ext),
+        "preview": "folder" if is_dir else preview_kind(ext),
     }
 
 
@@ -115,6 +115,19 @@ def archive_list(path, limit=500):
         return {"count": len(names), "entries": [[n, None] for n in names[:limit]]}
     except (OSError, ValueError, zipfile.BadZipFile, subprocess.TimeoutExpired, RuntimeError):
         return {"error": "Couldn't look inside this archive. It may be damaged, password-protected or a type Windows can't read."}
+
+
+def folder_list(path, limit=500):
+    """What's in a folder (all subfolders), biggest first, like the archive list."""
+    files = []
+    for root, _, names in os.walk(path):
+        for n in names:
+            try:
+                files.append([os.path.relpath(os.path.join(root, n), path), os.path.getsize(os.path.join(root, n))])
+            except OSError:
+                pass
+    files.sort(key=lambda f: -f[1])
+    return {"count": len(files), "entries": files[:limit]}
 
 
 def open_file(path, kind):
@@ -749,11 +762,13 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in ("/api/peek", "/api/contents"):
             with lock:
                 item = state["known"].get(q.get("p", [""])[0])
-            want = "text" if u.path == "/api/peek" else "archive"
-            if not item or item["preview"] != want:
+            want = ("text",) if u.path == "/api/peek" else ("archive", "folder")
+            if not item or item["preview"] not in want:
                 return self.send_error(404)
             try:
-                return self.send_json(peek_text(item["path"]) if want == "text" else archive_list(item["path"]))
+                kind = item["preview"]
+                return self.send_json(peek_text(item["path"]) if kind == "text" else
+                                      folder_list(item["path"]) if kind == "folder" else archive_list(item["path"]))
             except OSError as e:
                 return self.send_json({"error": f"Couldn't read it: {e.strerror or e}"})
         if u.path == "/api/bin":

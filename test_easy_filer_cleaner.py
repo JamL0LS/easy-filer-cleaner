@@ -188,7 +188,7 @@ with tempfile.TemporaryDirectory() as d:
     got = {i["name"]: i for i in efc_app.scan_downloads(dl, 180, 10**9, lambda n, i: None)}
     assert set(got) == {"Pack", "Pack.zip"}, got
     f = got["Pack"]
-    assert f["isDir"] and f["size"] == 100 and not f["selected"] and f["category"] == "Folders" and f["preview"] is None
+    assert f["isDir"] and f["size"] == 100 and not f["selected"] and f["category"] == "Folders" and f["preview"] == "folder"
     assert f["reasons"][0] == "Unzipped from Pack.zip, which is also here", f["reasons"]
     efc_app.state["known"] = {i["path"]: i for i in got.values()}; efc_app.state["items"] = list(got.values())
     assert efc_app.act("move", [f["path"]], str(dl / "Pack" / "sub"))["failed"]  # not into itself
@@ -197,3 +197,9 @@ with tempfile.TemporaryDirectory() as d:
     assert len(r["done"]) == 2 and (dest / "Pack" / "sub" / "a.bin").exists() and (dest / "Pack.zip").exists(), r
     assert len(efc_app.undo("move", r["done"])["restored"]) == 2 and (dl / "Pack" / "sub" / "a.bin").exists()
 print("folder and move checks passed")
+
+# See inside a folder before deleting it
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "sub").mkdir(); (Path(d) / "sub" / "big.bin").write_bytes(b"x" * 50); (Path(d) / "a.txt").write_text("hi")
+    assert efc_app.folder_list(d) == {"count": 2, "entries": [[os.path.join("sub", "big.bin"), 50], ["a.txt", 2]]}
+print("folder peek checks passed")
