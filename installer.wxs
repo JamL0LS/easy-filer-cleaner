@@ -18,6 +18,10 @@
     <!-- Skip Windows' Restart Manager check, which looks at every running program before installing.
          The app closes itself before an update, so there's nothing for it to find. -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable"/>
+    <!-- Copy files even when the same version is already there. Windows decides what to copy before it
+         removes the old version, so without this the unchanged Python DLLs were skipped and then deleted
+         (1.0.9 to 1.0.10 left _internal without python313.dll). Safe: nothing outside our own folder. -->
+    <Property Id="REINSTALLMODE" Value="emus"/>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <!-- Per-user install in %LOCALAPPDATA%\Programs, so installing and updating never needs admin -->

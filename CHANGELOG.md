@@ -2,6 +2,9 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.11
+- Fixes "Failed to load Python DLL" after updating: the installer skipped files that hadn't changed and then the old version's removal deleted them. All files are now always copied.
+
 ## 1.0.10
 - Whole PC is now a drop-down: scan all drives, or just one drive at a time.
 - Updates should install faster: the installer no longer checks every running program for files in use before installing.
