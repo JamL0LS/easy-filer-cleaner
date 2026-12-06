@@ -28,11 +28,12 @@ jobs:
           v=$(python -c "import re; print(re.search(r'VERSION = \"(.+?)\"', open('efc_app.py').read())[1])")
           [ "$v" = "${TAG#v}" ] || { echo "::error::efc_app.py VERSION is $v but the tag is $TAG"; exit 1; }
       - run: python -m pip install "pyinstaller>=6.9,<7" "pywebview>=5,<7"  # 6.9+ needed for the clean reopen after updates
-      - run: python -m PyInstaller --noconfirm --onefile --windowed --name "Easy Filer Cleaner" --icon icon.ico --add-data "efc_ui.html;." --add-data "icon_preview.png;." efc_app.py
+      # onedir, not onefile: onefile unpacks the whole app to a temp folder on every launch, which made startup slow
+      - run: python -m PyInstaller --noconfirm --onedir --windowed --name "Easy Filer Cleaner" --icon icon.ico --add-data "efc_ui.html;." --add-data "icon_preview.png;." efc_app.py
       - uses: actions/upload-artifact@v4
         with:
-          name: exe
-          path: dist/Easy Filer Cleaner.exe
+          name: app
+          path: dist/Easy Filer Cleaner/
 
   release:
     needs: exe
@@ -42,8 +43,8 @@ jobs:
       - run: python3 test_easy_filer_cleaner.py
       - uses: actions/download-artifact@v4
         with:
-          name: exe
-          path: dist
+          name: app
+          path: dist/app
       - run: sudo apt-get update && sudo apt-get install -y wixl
       - name: Build the .msi and publish the release
         env:
@@ -51,7 +52,8 @@ jobs:
         run: |
           v=$(python3 -c "import re; print(re.search(r'VERSION = \"(.+?)\"', open('efc_app.py').read())[1])")
           msi="Easy Filer Cleaner Setup $v.msi"
-          wixl -a x64 -D Version="$v" -D ExePath="dist/Easy Filer Cleaner.exe" -o "$msi" installer.wxs
+          python3 files_wxs.py dist/app > files.wxs
+          wixl -a x64 -D Version="$v" -o "$msi" installer.wxs files.wxs
           awk -v v="$v" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
           [ -s notes.md ] || { echo "::error::CHANGELOG.md has no '## $v' section"; exit 1; }
           gh release create "v$v" "$msi" --target "$GITHUB_SHA" --title "Easy Filer Cleaner $v" --notes-file notes.md

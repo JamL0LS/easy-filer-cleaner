@@ -8,6 +8,10 @@ Each `## <version>` section becomes the notes of that GitHub Release, and the ap
 - Files you tick or untick while a scan is still running stay that way when it finishes.
 - The Recycle Bin size refreshes when you come back to the window, instead of every 15 seconds.
 - A file named Desktop.ini is never suggested for removal.
+- Opens faster: the app is now installed as a normal folder of files instead of one packed exe that had to unpack itself to a temp folder on every launch.
+- The opening animation is about 1 second shorter.
+- Checking which picked files are in use asks Windows once for all of them instead of once per file.
+- The Downloads scan reads each file's size and dates in the same step as the folder listing.
 - Behind the scenes: tests for the update command and Recycle Bin undo, pinned build tools, old big-finder script removed.
 
 ## 1.0.8

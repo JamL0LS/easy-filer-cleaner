@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory() as t:
     assert ".minecraft" in items and "versions" not in items
     assert not items["cache.tmp"]["selected"] and items["movie.part"]["selected"]
     real_who = efc_app.who_has
-    efc_app.who_has = lambda p: ["Java (PID 1)"] if p.endswith("old.txt") else []
+    efc_app.who_has = lambda *ps: ["Java (PID 1)"] if any(p.endswith("old.txt") for p in ps) else []
     busy = efc_app.add_warnings([dict(items["old.txt"], selected=True, reasons=[])])[0]
     assert not busy["selected"] and busy["inUse"]
     efc_app.who_has = real_who

@@ -528,7 +528,7 @@ function card(i, k){
   el.setAttribute("aria-label", `${i.name}, ${human(i.size)}. ${why(i)}`);
   const c = COLORS[i.category] || "#888";
   const src = `/file?t=${T}&p=${encodeURIComponent(i.path)}`;
-  const thumb = i.preview === "img" ? `<img alt="" data-src="${src}" onload="this.classList.add('ld');this.parentNode.classList.add('has')" onerror="this.remove()">`
+  const thumb = i.preview === "img" ? `<img alt="" decoding="async" data-src="${src}" onload="this.classList.add('ld');this.parentNode.classList.add('has')" onerror="this.remove()">`
     : i.preview === "video" ? `<video muted preload="metadata" data-src="${src}#t=1" onloadeddata="this.classList.add('ld');this.parentNode.classList.add('has')" onerror="this.remove()"></video>` : "";
   const badge = i.isDir ? (i.game || "MOD") : (i.format === "NO_EXTENSION" ? "?" : i.format);
   const flag = i.inUse ? `<span class="flag w">In use</span>` : i.warn ? `<span class="flag w">Check this</span>` : i.isDir ? `<span class="flag s">${esc(i.launcher)}</span>` : "";
@@ -852,7 +852,7 @@ addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#drop").cl
 });
 
 setMode("downloads"); renderSide();
-poll().finally(() => setTimeout(endSplash, reduced() ? 50 : 1300));
+poll().finally(() => setTimeout(endSplash, reduced() ? 0 : 350));  // just long enough for the logo to fade in
 </script>
 </body>
 </html>

@@ -127,12 +127,15 @@ def open_file(path, kind):
 def add_warnings(items):
     """Checks that only run on shown rows: files a program has open are never pre-checked,
     and the first bytes are read to catch names that lie (e.g. a program named .mp3)."""
-    for i in items:
-        if i["selected"]:
+    picked = [i for i in items if i["selected"]]
+    # One Restart Manager question for all picked files; ask file by file only if something is open.
+    if picked and who_has(*(i["path"] for i in picked)):
+        for i in picked:
             holders = who_has(i["path"])
             if holders:
                 i.update(selected=False, inUse=True)
                 i["reasons"].append(f"In use by {', '.join(holders)}, so it's not checked")
+    for i in items:
         if not i["isDir"]:
             warn = efc.classify(Path(i["path"]))[2]
             if warn:
@@ -166,11 +169,14 @@ def reasons_for(name, st, now, age_days, min_bytes, in_temp=False, loose_spot=Fa
 
 def scan_downloads(folder, age_days, min_bytes, progress):
     now, out = time.time(), []
-    for p in sorted(folder.iterdir()):
-        if not p.is_file() or p.name == efc.LOG_NAME or p.name.lower() == "desktop.ini":
-            continue
+    with os.scandir(folder) as it:  # on Windows each entry carries its size and dates: no extra lookup per file
+        entries = sorted(it, key=lambda e: e.name)
+    for e in entries:
+        p = Path(e.path)
         try:
-            st = p.stat()
+            if not e.is_file() or e.name == efc.LOG_NAME or e.name.lower() == "desktop.ini":
+                continue
+            st = e.stat()
         except OSError:
             continue
         r, pre = reasons_for(p.name, st, now, age_days, min_bytes, loose_spot=True, in_downloads=True)
@@ -356,8 +362,8 @@ def empty_bin():
     return None
 
 
-def who_has(path):
-    """Names of programs keeping a file open (Windows Restart Manager). Empty if unknown."""
+def who_has(*paths):
+    """Names of programs keeping any of these files open (Windows Restart Manager). Empty if unknown."""
     if not IS_WIN:
         return []
     from ctypes import wintypes as w
@@ -374,8 +380,8 @@ def who_has(path):
     if rm.RmStartSession(ctypes.byref(session), 0, key):
         return []
     try:
-        files = (w.LPCWSTR * 1)(path)
-        if rm.RmRegisterResources(session, 1, files, 0, None, 0, None):
+        files = (w.LPCWSTR * len(paths))(*paths)
+        if rm.RmRegisterResources(session, len(paths), files, 0, None, 0, None):
             return []
         needed, count, why = w.UINT(), w.UINT(16), w.DWORD()
         info = (RM_PROCESS_INFO * 16)()
@@ -829,7 +835,9 @@ def main():
         return remind()
     load_last_scan()
     if settings["reminder"] and getattr(sys, "frozen", False):
-        set_reminder(True)  # keep the weekly task pointing at this exe, which moves when the install does
+        # keep the weekly task pointing at this exe, which moves when the install does; in the background,
+        # because schtasks takes a moment and the window shouldn't wait for it
+        threading.Thread(target=set_reminder, args=(True,), daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("EFC_PORT", 0))), Handler)
     url = f"http://127.0.0.1:{srv.server_address[1]}/?t={TOKEN}"
     if os.environ.get("EFC_NO_BROWSER"):  # for tests

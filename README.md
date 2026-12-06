@@ -33,6 +33,7 @@ Or double-click `Start Easy Filer Cleaner.bat`.
 | `easy_filer_cleaner.py` | Sorting rules and a command-line sorter (`--apply`, `--undo`) |
 | `build_exe.bat` | Builds `dist\Easy Filer Cleaner.exe` with PyInstaller |
 | `CHANGELOG.md` | What changed in each version (used for release notes) |
+| `files_wxs.py` | Lists the app's files for the installer (used by the release workflow) |
 | `installer.wxs` | WiX source for the `.msi` installer (build with `wixl`) |
 
 ## Releasing
