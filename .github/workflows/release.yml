@@ -35,7 +35,7 @@ jobs:
           name: app
           path: dist/Easy Filer Cleaner/
 
-  release:
+  msi:
     needs: exe
     runs-on: ubuntu-latest
     steps:
@@ -46,14 +46,75 @@ jobs:
           name: app
           path: dist/app
       - run: sudo apt-get update && sudo apt-get install -y wixl
-      - name: Build the .msi and publish the release
+      - name: Build the .msi
+        run: |
+          v=$(python3 -c "import re; print(re.search(r'VERSION = \"(.+?)\"', open('efc_app.py').read())[1])")
+          python3 files_wxs.py dist/app > files.wxs
+          wixl -a x64 -D Version="$v" -o "Easy Filer Cleaner Setup $v.msi" installer.wxs files.wxs
+          awk -v v="$v" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "::error::CHANGELOG.md has no '## $v' section"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msi
+          path: |
+            *.msi
+            notes.md
+
+  # Nothing is published unless installing the last release and then updating to this one leaves a working app.
+  upgrade-test:
+    needs: msi
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: msi
+          path: new
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: app
+      - name: Install the last release, update to this one, check every file is there and the app starts
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v=$(python3 -c "import re; print(re.search(r'VERSION = \"(.+?)\"', open('efc_app.py').read())[1])")
-          msi="Easy Filer Cleaner Setup $v.msi"
-          python3 files_wxs.py dist/app > files.wxs
-          wixl -a x64 -D Version="$v" -o "$msi" installer.wxs files.wxs
-          awk -v v="$v" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
-          [ -s notes.md ] || { echo "::error::CHANGELOG.md has no '## $v' section"; exit 1; }
-          gh release create "v$v" "$msi" --target "$GITHUB_SHA" --title "Easy Filer Cleaner $v" --notes-file notes.md
+          $ErrorActionPreference = "Stop"
+          $dir = "$env:LOCALAPPDATA\Programs\Easy Filer Cleaner"
+          function Run-Msi($a, $log) {
+            $p = Start-Process msiexec -ArgumentList "$a /qn /l*v `"$log`"" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60; throw "msiexec $a failed: $($p.ExitCode)" }
+          }
+          $old = (gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq '.assets[] | select(.name | endswith(".msi")) | .browser_download_url')
+          Invoke-WebRequest $old -OutFile old.msi
+          Run-Msi '/i old.msi' install-old.log
+          if (-not (Test-Path "$dir\_internal\python313.dll")) { throw "the last release didn't install" }
+          $new = (Get-ChildItem new\*.msi).FullName
+          Run-Msi "/i `"$new`"" upgrade.log
+          $want = Get-ChildItem app -Recurse -File | ForEach-Object { $_.FullName.Substring((Resolve-Path app).Path.Length) }
+          $missing = $want | Where-Object { -not (Test-Path "$dir$_") }
+          if ($missing) { Select-String upgrade.log -Pattern "python313|Disallowing|Overwrite" | Select-Object -First 40; throw "missing after update: $($missing -join ', ')" }
+          $app = Start-Process "$dir\Easy Filer Cleaner.exe" -PassThru
+          Start-Sleep 10
+          $mods = (Get-Process -Id $app.Id).Modules.ModuleName
+          Stop-Process -Id $app.Id
+          if ($mods -notcontains "python313.dll") { throw "the app started but didn't load Python" }
+          Write-Host "Update from the last release works: $($want.Count) files, app starts"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: msi-logs
+          path: "*.log"
+
+  release:
+    needs: [msi, upgrade-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: msi
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          msi=$(ls *.msi); v=${msi#Easy Filer Cleaner Setup }; v=${v%.msi}
+          gh release create "v$v" "$msi" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Easy Filer Cleaner $v" --notes-file notes.md
