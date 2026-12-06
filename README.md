@@ -31,7 +31,6 @@ Or double-click `Start Easy Filer Cleaner.bat`.
 |---|---|
 | `efc_app.py`, `efc_ui.html` | The app (Python backend + UI page in a pywebview window) |
 | `easy_filer_cleaner.py` | Sorting rules and a command-line sorter (`--apply`, `--undo`) |
-| `big-finder/bigfinder.py` | Stand-alone big file and modpack finder |
 | `build_exe.bat` | Builds `dist\Easy Filer Cleaner.exe` with PyInstaller |
 | `CHANGELOG.md` | What changed in each version (used for release notes) |
 | `installer.wxs` | WiX source for the `.msi` installer (build with `wixl`) |
@@ -46,5 +45,4 @@ Or double-click `Start Easy Filer Cleaner.bat`.
 
 ```
 py test_easy_filer_cleaner.py
-py big-finder\test_bigfinder.py
 ```

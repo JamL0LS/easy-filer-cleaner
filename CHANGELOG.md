@@ -2,6 +2,14 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.9
+- Safer "Open in its app": scripts and other text files open in Notepad instead of running.
+- Finds Steam Workshop addons and shader caches in Steam libraries on other drives.
+- Files you tick or untick while a scan is still running stay that way when it finishes.
+- The Recycle Bin size refreshes when you come back to the window, instead of every 15 seconds.
+- A file named Desktop.ini is never suggested for removal.
+- Behind the scenes: tests for the update command and Recycle Bin undo, pinned build tools, old big-finder script removed.
+
 ## 1.0.8
 - Installs just for you, in your own AppData folder, so installing and updating no longer ask for admin.
 - Updating from an older version removes the old all-users copy for you (this asks for admin one last time).

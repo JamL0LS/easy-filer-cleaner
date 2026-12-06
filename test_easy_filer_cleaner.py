@@ -145,3 +145,27 @@ with tempfile.TemporaryDirectory() as d:
     (Path(d) / "bad.zip").write_bytes(b"not a zip")
     assert "error" in efc_app.archive_list(Path(d) / "bad.zip")
 print("preview checks passed")
+
+# Update command: a typo here would break every future update, so check it exactly
+cmd = efc_app.update_command(r"C:\u\Setup.msi", "{ABC}", r"C:\L\Easy Filer Cleaner.exe", r"C:\P\Easy Filer Cleaner.exe")
+assert cmd == ('cmd /c msiexec /i "C:\\u\\Setup.msi" /passive'
+               ' & (if exist "C:\\L\\Easy Filer Cleaner.exe" msiexec /x {ABC} /passive)'
+               ' & (if exist "C:\\L\\Easy Filer Cleaner.exe" (start "" "C:\\L\\Easy Filer Cleaner.exe")'
+               ' else (start "" "C:\\P\\Easy Filer Cleaner.exe"))'), cmd
+assert "msiexec /x" not in efc_app.update_command("d.msi", None, "u.exe", "m.exe")
+
+# Recycle Bin $I records, both formats
+p = "C:\\Users\\A\\Downloads\\x.zip"
+v2 = (2).to_bytes(8, "little") + b"\0" * 16 + (len(p) + 1).to_bytes(4, "little") + (p + "\0").encode("utf-16-le")
+v1 = (1).to_bytes(8, "little") + b"\0" * 16 + p.encode("utf-16-le").ljust(520, b"\0")
+assert efc_app.bin_record_path(v2) == p and efc_app.bin_record_path(v1) == p
+
+# Steam libraries on other drives come from libraryfolders.vdf
+with tempfile.TemporaryDirectory() as d:
+    steam = Path(d) / "Steam"
+    (steam / "steamapps").mkdir(parents=True)
+    (steam / "steamapps/libraryfolders.vdf").write_text(
+        f'"libraryfolders" {{ "0" {{ "path" "{steam}" }} "1" {{ "path" "D:\\\\SteamLibrary" }} }}')
+    assert efc.steam_libraries(steam) == [steam, Path("D:\\SteamLibrary")], efc.steam_libraries(steam)
+    assert efc.steam_libraries(Path(d) / "none") == [Path(d) / "none"]
+print("audit fix checks passed")

@@ -8,7 +8,7 @@ Safe by default: it only shows a preview. Nothing moves until you run with
   python easy_filer_cleaner.py --apply         actually sort (asks first)
   python easy_filer_cleaner.py --undo          put the last sort back
 
-Big files and modpacks: use the app (efc_app.py) or bigfinder.py.
+Big files and modpacks: use the app (efc_app.py).
 """
 import argparse, json, os, re, shutil, sys, urllib.parse, urllib.request
 from collections import defaultdict
@@ -222,7 +222,6 @@ def undo(folder):
 
 # (launcher, game or None, base folder, glob for one modpack/instance/profile each).
 # Game None = the first folder under base is the game's name (e.g. r2modman/<Game>/profiles/x).
-# Same spots as the big-finder script in this project (bigfinder.py KNOWN list).
 def modpack_spots():
     home = Path.home()
     appdata = Path(os.environ.get("APPDATA", home / "AppData/Roaming"))
@@ -249,10 +248,25 @@ def modpack_spots():
         ("Mod Organizer 2", None, local / "ModOrganizer", "*"),
         ("Paradox Launcher", None, home / "Documents/Paradox Interactive", "*/mod"),
         ("CurseForge", None, home / "curseforge", "*"),
-        ("Steam Workshop", None, pf86 / "Steam/steamapps/workshop/content", "*/*"),  # <app id>/<item id>
-        ("Steam", "Steam games", pf86 / "Steam/steamapps/shadercache", "."),
-        ("Steam", "Steam games", pf86 / "Steam/steamapps/downloading", "."),
-    ]
+    ] + [spot for lib in steam_libraries(pf86 / "Steam") for spot in (
+        ("Steam Workshop", None, lib / "steamapps/workshop/content", "*/*"),  # <app id>/<item id>
+        ("Steam", "Steam games", lib / "steamapps/shadercache", "."),
+        ("Steam", "Steam games", lib / "steamapps/downloading", "."),
+    )]
+
+
+def steam_libraries(steam):
+    """Steam's own folder plus every game library it knows (e.g. D:\\SteamLibrary), from libraryfolders.vdf."""
+    libs = [steam]
+    try:
+        text = (steam / "steamapps/libraryfolders.vdf").read_text(encoding="utf-8", errors="replace")
+        for raw in re.findall(r'"path"\s+"([^"]+)"', text):
+            lib = Path(raw.replace("\\\\", "\\"))
+            if all(os.path.normcase(lib) != os.path.normcase(x) for x in libs):
+                libs.append(lib)
+    except OSError:
+        pass
+    return libs
 
 
 def modpack_folders():

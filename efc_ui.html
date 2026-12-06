@@ -347,6 +347,7 @@ const FMT = {EXE:"Program or installer",MSI:"Windows installer",ZIP:"Zip archive
   CRDOWNLOAD:"Chrome download, not finished",PART:"Download, not finished",TMP:"Temporary file",FOLDER:"Folder"};
 const label = c => LABEL[c] || c;
 let mode = "downloads", items = [], sel = new Set(), view = "all", cat = null, shown = 0, scanMode = null, grouped = false;
+let touched = new Map();  // picks made during a live scan: path -> picked
 let settings = {}, lastPick = -1, foundSeen = 0, scanning = false;
 const PAGE = 120;
 
@@ -410,7 +411,8 @@ async function poll(){
   if (s.status === "error") return toast("Scan failed: " + s.error, true);
   if (s.status === "done"){
     scanMode = s.mode; items = s.items;
-    sel = new Set(items.filter(suggested).map(i => i.path));
+    // Suggested picks, but anything you ticked or unticked while results streamed in stays as you left it
+    sel = new Set(items.filter(i => touched.has(i.path) ? touched.get(i.path) : suggested(i)).map(i => i.path)); touched.clear();
     view = "all"; cat = null; showLast(s); renderSide(); render(); updateBar();
   } else hero(s.downloads);
 }
@@ -559,6 +561,7 @@ function pick(i, range){
     const on = !sel.has(i.path), [a, b] = [Math.min(lastPick, idx), Math.max(lastPick, idx)];
     cards.slice(a, b + 1).forEach(x => on ? sel.add(x.path) : sel.delete(x.path));
   } else sel.has(i.path) ? sel.delete(i.path) : sel.add(i.path);
+  if (scanning) (range ? cards : [i]).forEach(x => touched.set(x.path, sel.has(x.path)));
   lastPick = idx; syncCards(); updateBar();
 }
 document.addEventListener("keydown", e => {
@@ -731,7 +734,7 @@ $("#binBtn").onclick = async () => {
   if (r.error) toast(`Couldn't empty the Recycle Bin: ${r.error}`, true); else toast(`Freed ${human(b.size)} for good`);
   refreshBin();
 };
-refreshBin(); setInterval(refreshBin, 15000);
+refreshBin(); addEventListener("focus", refreshBin);  // you may have emptied it in Explorer meanwhile
 
 // ----- "New update" pop-up, top right, when GitHub has a newer release -----
 async function checkUpdate(manual){

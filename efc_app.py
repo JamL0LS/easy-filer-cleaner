@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.8"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.9"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
@@ -117,10 +117,11 @@ def archive_list(path, limit=500):
         return {"error": "Couldn't look inside this archive. It may be damaged, password-protected or a type Windows can't read."}
 
 
-def open_file(path):
-    """Open with the program Windows uses for this file type."""
+def open_file(path, kind):
+    """Open with the program Windows uses for this file type. Text goes to Notepad: the default
+    "program" for .bat/.cmd/.js/.reg runs the file instead of showing it."""
     if IS_WIN:
-        os.startfile(path)
+        subprocess.Popen(["notepad.exe", path]) if kind == "text" else os.startfile(path)
 
 
 def add_warnings(items):
@@ -166,7 +167,7 @@ def reasons_for(name, st, now, age_days, min_bytes, in_temp=False, loose_spot=Fa
 def scan_downloads(folder, age_days, min_bytes, progress):
     now, out = time.time(), []
     for p in sorted(folder.iterdir()):
-        if not p.is_file() or p.name in (efc.LOG_NAME, "desktop.ini"):
+        if not p.is_file() or p.name == efc.LOG_NAME or p.name.lower() == "desktop.ini":
             continue
         try:
             st = p.stat()
@@ -400,6 +401,14 @@ def recycle_with_retry(path):
     return f"Open in {', '.join(holders)}" if holders else err
 
 
+def bin_record_path(data):
+    """Original path stored in a Recycle Bin $I record."""
+    if int.from_bytes(data[:8], "little") == 2:  # Windows 10/11: length-prefixed path at byte 24
+        n = int.from_bytes(data[24:28], "little")
+        return data[28:28 + n * 2].decode("utf-16-le").rstrip("\0")
+    return data[24:544].decode("utf-16-le").split("\0")[0]  # Vista to 8.1: fixed 260-character field
+
+
 def restore_from_bin(orig):
     """Undo a Recycle Bin move: find the bin's $I record for this path and rename $R back."""
     if not IS_WIN:  # test stand-in: the local trash folder used by recycle()
@@ -422,13 +431,7 @@ def restore_from_bin(orig):
             continue  # another user's bin
         for rec in records:
             try:
-                data = rec.read_bytes()
-                if int.from_bytes(data[:8], "little") == 2:  # Windows 10/11 format
-                    n = int.from_bytes(data[24:28], "little")
-                    path = data[28:28 + n * 2].decode("utf-16-le").rstrip("\0")
-                else:
-                    path = data[24:544].decode("utf-16-le").split("\0")[0]
-                if path.lower() == orig.lower():
+                if bin_record_path(rec.read_bytes()).lower() == orig.lower():
                     os.rename(rec.with_name("$R" + rec.name[2:]), orig)
                     rec.unlink()
                     return True
@@ -487,7 +490,8 @@ def act(action, paths):
     with lock:
         for p in done:
             state["known"].pop(p, None)
-        state["items"] = [i for i in state["items"] if i["path"] not in set(done)]
+        gone = set(done)
+        state["items"] = [i for i in state["items"] if i["path"] not in gone]
     if done:
         save_results()
     return {"done": done, "failed": failed}
@@ -542,6 +546,14 @@ def machine_product_code():
     return None
 
 
+def update_command(dest, old, user_exe, machine_exe):
+    """/passive: progress bar only. Then, if this update moved the app to a per-user install (no admin
+    needed for later updates), remove the old all-users copy (one admin prompt), and reopen the app."""
+    cleanup = f' & (if exist "{user_exe}" msiexec /x {old} /passive)' if old else ""
+    reopen = f' & (if exist "{user_exe}" (start "" "{user_exe}") else (start "" "{machine_exe}"))'
+    return f'cmd /c msiexec /i "{dest}" /passive{cleanup}{reopen}'
+
+
 def install_update():
     """Download the newer .msi, run it, and close so Windows can replace this exe. Runs in a thread."""
     try:
@@ -565,17 +577,11 @@ def install_update():
             raise RuntimeError("The download was cut off. Try again.")
         upd["status"] = "installing"
         if IS_WIN:
-            user_exe, machine_exe = USER_EXE, MACHINE_EXE
-            # /passive: progress bar only. Then, if this update moved the app to a per-user install (no admin
-            # needed for later updates), remove the old all-users copy (one admin prompt), and reopen the app.
-            old = machine_product_code()
-            cleanup = f' & (if exist "{user_exe}" msiexec /x {old} /passive)' if old else ""
-            reopen = f' & (if exist "{user_exe}" (start "" "{user_exe}") else (start "" "{machine_exe}"))'
             # Without this the reopened app inherits our PyInstaller variables and looks for this copy's
             # temp folder (gone once we exit): "Failed to load Python DLL ... _MEI...\python313.dll".
             env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEI", "_PYI"))}
             env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-            subprocess.Popen(f'cmd /c msiexec /i "{dest}" /passive{cleanup}{reopen}', creationflags=0x08000000, env=env)
+            subprocess.Popen(update_command(dest, machine_product_code(), USER_EXE, MACHINE_EXE), creationflags=0x08000000, env=env)
             threading.Timer(1.5, lambda: os._exit(0)).start()  # let go of this exe so the installer can replace it
     except Exception as e:  # anything here must reach the page, not kill the thread silently
         upd.update(status="error", error=str(e))
@@ -793,9 +799,10 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/open":
             p = data.get("path", "")
             with lock:
-                if p not in state["known"]:
-                    return self.send_error(404)
-            open_file(p)
+                item = state["known"].get(p)
+            if not item:
+                return self.send_error(404)
+            open_file(p, item["preview"])
             return self.send_json({"ok": True})
         if u.path == "/api/reveal":
             p = data.get("path", "")
