@@ -288,11 +288,12 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 }
 /* Touch screens have no hover: keep the card buttons visible and move the flag out of their way */
 @media (hover:none){
-  .hov{opacity:1;transform:none}
-  .flag,.card:focus-within .flag{opacity:1;top:auto;bottom:8px;right:8px}
+  .hov{opacity:1;transform:none;top:90px}
+  .card:hover .flag,.card:focus-within .flag{opacity:1}
 }
+@media (hover:none) and (max-width:760px){.hov{top:72px}}
 /* Things the phone app can't do: show a file in its folder, the weekly Windows reminder, drag-and-drop */
-.android [data-a=reveal],.android #vReveal,.android .prow:has(#swRemind),.android .drop{display:none}
+.android .hov [data-a=reveal],.android #vReveal,.android .prow:has(#swRemind),.android .drop{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
 </style>
 </head>
@@ -525,7 +526,7 @@ function diskBar(){
   const used = disk.total - disk.free, cats = byCat(), found = cats.reduce((a,[,o]) => a+o.s, 0);
   const segs = cats.map(([c,o]) => ({c, s:o.s, col:COLORS[c]||"#888", name:label(c)}));
   segs.push({s: Math.max(0, used - found), col:"var(--line2)", name:"Everything else"}, {s: disk.free, col:"transparent", name:"Free"});
-  return `<div class="disk"><div class="top"><span>Drive ${esc(disk.drive)} · <b>${human(disk.free)}</b> free of ${human(disk.total)}</span><span>Found here: <b>${human(found)}</b></span></div>
+  return `<div class="disk"><div class="top"><span>${disk.drive === "/" ? "Storage" : "Drive " + esc(disk.drive)} · <b>${human(disk.free)}</b> free of ${human(disk.total)}</span><span>Found here: <b>${human(found)}</b></span></div>
     <div class="barline">${segs.map(g => `<button style="flex-grow:${g.s};background:${g.col}" title="${esc(g.name)}: ${human(g.s)}" ${g.c?`data-c="${esc(g.c)}"`:"disabled"} aria-label="${esc(g.name)} ${human(g.s)}"></button>`).join("")}</div>
     <div class="legend">${segs.filter(g=>g.c).map(g => `<span><i style="background:${g.col}"></i>${esc(g.name)} ${human(g.s)}</span>`).join("")}<span><i style="background:var(--line2)"></i>Everything else</span></div></div>`;
 }
