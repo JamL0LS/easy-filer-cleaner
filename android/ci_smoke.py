@@ -107,7 +107,7 @@ def main(apk, old_apk=None):
     if any(t == "Skip" for t, _ in nodes()):
         tap("Skip")
     tap("Scan")
-    wait_for("5 files found in Downloads", timeout=120)  # card names aren't readable by uiautomator; the summary and type list are
+    wait_for("520.1 MB · 5 files", timeout=120)  # the folded controls' button; uiautomator can't read card names
     time.sleep(2)
     shot("2 scanned")
     seen = {t for t, _ in nodes()}
