@@ -107,12 +107,12 @@ def main(apk, old_apk=None):
     if any(t == "Skip" for t, _ in nodes()):
         tap("Skip")
     tap("Scan")
-    wait_for("big-modpack.zip", timeout=120)
+    wait_for("5 files found in Downloads", timeout=120)  # card names aren't readable by uiautomator; the summary and type list are
     time.sleep(2)
     shot("2 scanned")
     seen = {t for t, _ in nodes()}
-    for name in ("big-modpack.zip", "old-game-setup.apk", "notes.txt", "photo.png"):
-        assert any(name in t for t in seen), f"{name} missing from results: {sorted(seen)[:80]}"
+    for want in ("Zip and archive files 520", "Leftover installers", "Unfinished downloads", "Pictures", "2"):
+        assert any(t.startswith(want) for t in seen), f"'{want}' missing from results: {sorted(seen)[:80]}"
 
     tap("Move to Trash")          # the bar: the old installer and the unfinished download are pre-checked
     shot("3 confirm")

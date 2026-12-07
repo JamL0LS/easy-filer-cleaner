@@ -970,7 +970,7 @@ if (/\bEFCAndroid\b/.test(navigator.userAgent)) {
   document.documentElement.classList.add("android");
   // Phone words, rewritten as text appears, so every toast and dialog matches without a second copy of each string.
   const WORDS = [[/Recycle Bin/g, "Trash"], [/Whole PC/g, "Whole phone"], [/whole PC/g, "whole phone"], [/your PC/g, "your phone"],
-    [/All drives/g, "Phone and SD cards"], [/ You can also drag any folder onto the window\./g, ""], [/\bClick\b/g, "Tap"], [/\bclick\b/g, "tap"]];
+    [/All drives/g, "Phone and SD cards"], [/ You can also drag any folder onto (this|the) window\./g, ""], [/\bClick\b/g, "Tap"], [/\bclick\b/g, "tap"]];
   const fix = n => { const t = WORDS.reduce((v, [a, b]) => v.replace(a, b), n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t };
   const walk = root => { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) fix(w.currentNode) };
   walk(document.body);
