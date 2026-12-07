@@ -285,7 +285,14 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
   .bar .count{flex:1 1 100%;text-align:center;margin:0}
   .toasts{left:10px;right:10px;top:10px}.toast,.upd{max-width:none;width:auto}
   .viewer .vprev{left:4px}.viewer .vnext{right:4px}
+  /* after a scan the controls fold into one button, so the files get the screen */
+  .has-results #fold{display:inline-flex;gap:6px}
+  .folded .seg,.folded .opts,.folded aside,.folded .search{display:none}
+  .folded .logo{font-size:14px}
+  .disk .top{flex-wrap:wrap;gap:2px 12px}
+  #fold[aria-expanded=true] .chev{transform:rotate(180deg)}
 }
+#fold{display:none;align-items:center}#fold .chev{transition:transform .25s var(--ease)}
 /* Touch screens have no hover: keep the card buttons visible and move the flag out of their way */
 @media (hover:none){
   .hov{opacity:1;transform:none;top:90px}
@@ -302,6 +309,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 <div class="app">
   <header>
     <div class="logo"><img id="logoImg" alt="">Easy Filer Cleaner</div>
+    <button class="btn small" id="fold" aria-expanded="false" title="Show scan options, search and file types"><span id="foldText"></span> <span class="chev">▾</span></button>
     <div class="seg" id="mode" role="group" aria-label="What to scan">
       <span class="pill"></span>
       <button data-m="downloads" aria-pressed="true">Downloads</button>
@@ -477,7 +485,7 @@ async function poll(){
     scanMode = s.mode; items = s.items;
     // Suggested picks, but anything you ticked or unticked while results streamed in stays as you left it
     sel = new Set(items.filter(i => touched.has(i.path) ? touched.get(i.path) : suggested(i)).map(i => i.path)); touched.clear();
-    view = "all"; cat = null; showLast(s); renderSide(); render(); updateBar();
+    view = "all"; cat = null; showLast(s); renderSide(); render(); updateBar(); fold(true);
   } else hero(s.downloads);
 }
 let lastAt = null;
@@ -507,6 +515,8 @@ function renderSide(){
   $("#sumSize").textContent = items.length ? human(total) : "—";
   const where = scanMode === "pc" ? " across your PC" : scanMode === "folder" ? " in that folder" : " in Downloads";
   $("#sumText").textContent = items.length ? `${items.length.toLocaleString()} files found${where}` : "Run a scan to see your files";
+  $("#foldText").textContent = `${human(total)} · ${items.length.toLocaleString()} files`;
+  document.body.classList.toggle("has-results", items.length > 0);
   const v = [["all","All files",items.length], ["suggested","Suggested to remove",items.filter(suggested).length],
              ["selected","Selected",items.filter(i=>sel.has(i.path)).length], ["warn","Needs a look",items.filter(i=>i.warn||i.inUse).length]];
   $("#views").innerHTML = v.map(([k,l,n]) => `<button class="cat ${view===k&&!cat?"on":""}" data-v="${k}"><span class="dot" style="background:${k==="warn"?"var(--warn)":k==="all"?"var(--text)":"var(--accent)"}"></span>${l}<span class="n">${n}</span></button>`).join("");
@@ -979,6 +989,9 @@ if (/\bEFCAndroid\b/.test(navigator.userAgent)) {
     : m.addedNodes.forEach(n => n.nodeType === 3 ? fix(n) : n.nodeType === 1 && walk(n))))
     .observe(document.body, {childList: true, subtree: true, characterData: true});
 }
+// Phones: fold the scan controls away once there are results; the button brings them back
+function fold(on){ document.body.classList.toggle("folded", on); $("#fold").setAttribute("aria-expanded", !on) }
+$("#fold").onclick = () => fold(!document.body.classList.contains("folded"));
 // The phone's Back button: close what's open; false lets the app close
 window.efcBack = () => {
   if ($("#viewer").classList.contains("on")) closeViewer();
