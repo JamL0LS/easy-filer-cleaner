@@ -114,7 +114,7 @@ def main(apk, old_apk=None):
     for want in ("Zip and archive files 520", "Leftover installers", "Unfinished downloads", "Pictures", "2"):
         assert any(t.startswith(want) for t in seen), f"'{want}' missing from results: {sorted(seen)[:80]}"
 
-    tap("Move to Trash")          # the bar: the old installer and the unfinished download are pre-checked
+    tap("Remove")                 # the bar (short labels on phones): the old installer and the unfinished download are pre-checked
     shot("3 confirm")
     tap("Move to Trash", last=True)  # the confirm dialog's button sits on top
     time.sleep(3)

@@ -20,7 +20,7 @@ CATEGORIES = {
     "Video": "mp4 mkv avi mov wmv webm flv m4v mpg mpeg 3gp 3g2 mts m2ts",
     "Audio": "mp3 wav flac aac ogg m4a wma opus mid midi oga amr awb 3ga m4b mka",
     "Archives": "zip rar 7z tar gz bz2 xz tgz iso img cab",
-    "Installers": "exe msi msix appx appxbundle bat cmd apk xapk apks",
+    "Installers": "exe msi msix appx appxbundle bat cmd apk xapk apks apkm",
     "Code": "py js ts html htm css json xml yml yaml java c cpp h cs go rs sh ps1 sql ipynb",
     "Fonts": "ttf otf woff woff2",
     "3D models": "blend obj fbx stl gltf glb 3mf",
@@ -41,7 +41,7 @@ SIGNATURES = [
 ]
 # Extensions that are legitimately one of the containers above.
 SAME_FAMILY = {
-    "zip": "zip docx xlsx pptx odt ods odp epub jar mrpack apk xapk apks appx msix appxbundle mcpack mcworld ipynb",
+    "zip": "zip docx xlsx pptx odt ods odp epub jar mrpack apk xapk apks apkm appx msix appxbundle mcpack mcworld ipynb",
     "ole": "doc xls ppt msi",
     "riff": "wav avi webp",
     "exe": "exe dll scr",

@@ -167,6 +167,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 .bar{position:absolute;left:50%;bottom:20px;transform:translate(-50%,140%);display:flex;gap:10px;align-items:center;padding:8px 8px 8px 16px;background:var(--panel);border:1px solid var(--line2);border-radius:8px;box-shadow:0 8px 24px #0006;transition:transform .3s var(--ease);z-index:6;white-space:nowrap}
 .bar.on{transform:translate(-50%,0)}
 .bar .count{margin-right:8px}.bar .count b{font-size:16px}
+.bar .sh{display:none}
 .bar .count span{color:var(--dim);margin-left:6px;font-variant-numeric:tabular-nums}
 
 .scanbar{display:flex;align-items:center;gap:14px;padding:12px 16px;margin-bottom:16px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);animation:rise .4s var(--ease) both}
@@ -280,9 +281,13 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
   .scroll{padding:12px 12px 170px}
   .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
   .thumb{height:110px}
-  .bar{left:8px;right:8px;bottom:8px;transform:translateY(140%);flex-wrap:wrap;justify-content:center;white-space:normal;padding:8px}
+  /* one row: short button labels, count without the word "selected" */
+  .bar{left:6px;right:6px;bottom:6px;transform:translateY(140%);gap:4px;padding:6px}
   .bar.on{transform:none}
-  .bar .count{flex:1 1 100%;text-align:center;margin:0}
+  .bar .btn{flex:1 1 auto;min-width:0;padding:7px 4px;font-size:13px}
+  .bar .lg{display:none}.bar .sh{display:inline}
+  .bar .count{margin:0 2px;display:flex;flex-direction:column;line-height:1.1}
+  .bar .count span{margin:0;font-size:11px}
   .toasts{left:10px;right:10px;top:10px}.toast,.upd{max-width:none;width:auto}
   .viewer .vprev{left:4px}.viewer .vnext{right:4px}
   /* after a scan the controls fold into one button, so the files get the screen */
@@ -293,12 +298,12 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
   #fold[aria-expanded=true] .chev{transform:rotate(180deg)}
 }
 #fold{display:none;align-items:center}#fold .chev{transition:transform .25s var(--ease)}
-/* Touch screens have no hover: keep the card buttons visible and move the flag out of their way */
+/* Touch screens have no hover: the card buttons get their own row under the text, away from the preview you tap to open */
 @media (hover:none){
-  .hov{opacity:1;transform:none;top:90px}
+  .card{display:flex;flex-direction:column}
+  .hov{position:static;opacity:1;transform:none;justify-content:flex-end;padding:0 10px 10px;margin-top:auto}
   .card:hover .flag,.card:focus-within .flag{opacity:1}
 }
-@media (hover:none) and (max-width:760px){.hov{top:72px}}
 /* Things the phone app can't do: show a file in its folder, the weekly Windows reminder, drag-and-drop */
 .android .hov [data-a=reveal],.android #vReveal,.android .prow:has(#swRemind),.android .drop{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
@@ -354,12 +359,12 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
       </div>
       <div class="scroll" id="scroll"><div id="body"></div></div>
       <div class="bar" id="bar">
-        <div class="count"><b id="selN">0</b> selected<span id="selSize"></span></div>
-        <button class="btn" id="selSug">Select suggested</button>
+        <div class="count"><b id="selN">0</b><span class="lg"> selected</span><span id="selSize"></span></div>
+        <button class="btn" id="selSug"><span class="lg">Select suggested</span><span class="sh">Suggested</span></button>
         <button class="btn" id="selNone">Clear</button>
-        <button class="btn" id="sortBtn">Sort into folders</button>
-        <button class="btn" id="moveBtn" title="Move everything selected to a folder you pick, on any drive">Move to…</button>
-        <button class="btn danger" id="delBtn">Move to Recycle Bin</button>
+        <button class="btn" id="sortBtn"><span class="lg">Sort into folders</span><span class="sh">Sort</span></button>
+        <button class="btn" id="moveBtn" title="Move everything selected to a folder you pick, on any drive"><span class="lg">Move to…</span><span class="sh">Move</span></button>
+        <button class="btn danger" id="delBtn"><span class="lg">Move to Recycle Bin</span><span class="sh">Remove</span></button>
       </div>
     </section>
   </main>
