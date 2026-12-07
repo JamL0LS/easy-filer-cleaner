@@ -14,6 +14,12 @@ A Windows app that tidies your Downloads folder and finds space hogs you forgot 
 
 Download the latest `.msi` from [Releases](../../releases) and run it. It installs just for you (no admin needed), and the app updates itself after that.
 
+## Android
+
+Download `Easy Filer Cleaner X.Y.Z.apk` from [Releases](../../releases) on your phone and open it (Android asks to allow installs from your browser once). On first start, allow "All files access" so it can see your Downloads. Deleted files go to the app's Trash (a hidden `.EasyFilerCleaner Trash` folder) until you empty it.
+
+The Android app (`android/`) runs the same `efc_app.py` and `efc_ui.html` with [Chaquopy](https://chaquo.com/chaquopy/). Build it with `gradle -p android assembleRelease` (Android SDK and JDK 17 needed); `.github/workflows/android.yml` builds it and tests it on an emulator on every push.
+
 ## Run from source
 
 Needs Python 3.
@@ -35,6 +41,7 @@ Or double-click `Start Easy Filer Cleaner.bat`.
 | `CHANGELOG.md` | What changed in each version (used for release notes) |
 | `files_wxs.py` | Lists the app's files for the installer (used by the release workflow) |
 | `installer.wxs` | WiX source for the `.msi` installer (build with `wixl`) |
+| `android/` | The Android app: a small Kotlin shell around the same Python and page |
 
 ## Releasing
 
