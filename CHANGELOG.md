@@ -2,6 +2,11 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.17
+- New: Easy Filer Cleaner for Android. Download the .apk below on your phone. It scans your Downloads or your whole phone (SD cards too), and deleted files go to the app's Trash until you empty it. It updates itself from here like the Windows app.
+- Phone photos (HEIC, DNG and camera raw), 3GP videos, contacts and calendar files, OBB game data and .apkm/.xapk app bundles are now sorted into the right groups.
+- When the window is very narrow, the layout switches to one column.
+
 ## 1.0.16
 - Fixes clicking a folder only selecting it: folders from a scan saved by an older version now open their "See inside" list too, without needing a rescan.
 

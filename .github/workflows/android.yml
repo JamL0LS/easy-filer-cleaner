@@ -1,7 +1,7 @@
 # Builds the Android app (android/) and tests it on an emulator: install, scan, move to Trash.
 # Screenshots from the test show up as notes on the job's summary page.
-# release.yml runs this too: then the APK is signed with the release key (secrets below), and the test
-# first installs the last released APK and updates it to this one, like a real update.
+# release.yml runs this too: then the test first installs the last released APK and updates it to this one,
+# like a real update. All builds are signed with the release key from the secrets below once they're set.
 #
 # Secrets for signing (Settings > Secrets and variables > Actions), set once and never changed,
 # or phones can't update:  EFC_KEYSTORE_B64 (base64 of the .jks), EFC_KEYSTORE_PASSWORD, EFC_KEY_ALIAS
@@ -32,12 +32,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+      # Every build, test ones too, uses the release key when the secret is set: then each APK installs over the last one.
       - name: Release signing key
-        if: inputs.release
         env:
           KS: ${{ secrets.EFC_KEYSTORE_B64 }}
         run: |
-          [ -n "$KS" ] || { echo "::warning::No EFC_KEYSTORE_B64 secret: this release ships without an Android app"; exit 0; }
+          [ -n "$KS" ] || { echo "::warning::No EFC_KEYSTORE_B64 secret: ${{ inputs.release && 'this release ships without an Android app' || 'signed with a throwaway key, so it will not install over another build' }}"; exit 0; }
           echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "EFC_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
       - name: Last released APK, to test updating from it
