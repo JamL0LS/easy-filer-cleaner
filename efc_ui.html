@@ -260,6 +260,39 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 @keyframes grow{from{transform:scaleX(0);opacity:0}}
 
 .reduce *,.reduce *::before,.reduce *::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}
+/* Phones (the Android app) and narrow windows: one column, the side list becomes a row of chips */
+@media (max-width:760px){
+  header{flex-wrap:wrap;gap:8px;padding:10px 12px}
+  .logo{flex:1}
+  .seg{order:3;flex:1 1 100%}.seg button{flex:1}
+  .opts{order:4;margin-left:0;width:100%;flex-wrap:wrap}
+  .opt{flex:1 1 40%;justify-content:space-between}
+  #scan,#binBtn{flex:1}
+  .pop{top:100%;right:8px;left:8px;width:auto}
+  main{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  aside{display:flex;align-items:center;gap:6px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px 10px}
+  aside h4{display:none}
+  #views,#cats{display:contents}
+  .cat{width:auto;flex:none;white-space:nowrap;border:1px solid var(--line);padding:6px 10px}
+  .summary{flex:none;margin:0;padding:6px 10px}.summary b{font-size:16px}
+  .toolbar{flex-wrap:wrap;padding:8px 12px;gap:8px}.search{max-width:none;flex:1 1 100%}
+  .tb-note{display:none}
+  .scroll{padding:12px 12px 170px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .thumb{height:110px}
+  .bar{left:8px;right:8px;bottom:8px;transform:translateY(140%);flex-wrap:wrap;justify-content:center;white-space:normal;padding:8px}
+  .bar.on{transform:none}
+  .bar .count{flex:1 1 100%;text-align:center;margin:0}
+  .toasts{left:10px;right:10px;top:auto;bottom:16px}.toast,.upd{max-width:none;width:auto}
+  .viewer .vprev{left:4px}.viewer .vnext{right:4px}
+}
+/* Touch screens have no hover: keep the card buttons visible and move the flag out of their way */
+@media (hover:none){
+  .hov{opacity:1;transform:none}
+  .flag,.card:focus-within .flag{opacity:1;top:auto;bottom:8px;right:8px}
+}
+/* Things the phone app can't do: show a file in its folder, the weekly Windows reminder, drag-and-drop */
+.android [data-a=reveal],.android #vReveal,.android .prow:has(#swRemind),.android .drop{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
 </style>
 </head>
@@ -387,16 +420,17 @@ function setMode(m){
 $('#mode [data-m="downloads"]').onclick = () => setMode("downloads");
 // Whole PC is a drop-down: all drives, or one drive at a time
 const pcBtn = $('#mode [data-m="pc"]'), dmenu = $("#dmenu");
+const dname = (d, low) => d.startsWith("/") ? "SD card" : (low ? "drive " : "Drive ") + d.slice(0,2);  // "/storage/1A2B-3C4D" on Android
 function closeDrives(){ dmenu.hidden = true; pcBtn.setAttribute("aria-expanded", false) }
 pcBtn.onclick = async () => {
   setMode("pc");
   if (!dmenu.hidden) return closeDrives();
   const ds = await api("/api/drives");
   const row = (d, name, info) => `<button role="menuitemradio" aria-checked="${d === drive}" data-d="${esc(d)}"><span>${esc(name)}</span><small>${esc(info)}</small></button>`;
-  dmenu.innerHTML = row("", "All drives", "") + ds.map(x => row(x.drive, `Drive ${x.drive.slice(0,2)}${x.system ? " (Windows)" : ""}`, `${human(x.free)} free of ${human(x.total)}`)).join("");
+  dmenu.innerHTML = row("", "All drives", "") + ds.map(x => row(x.drive, dname(x.drive) + (x.system ? " (Windows)" : ""), `${human(x.free)} free of ${human(x.total)}`)).join("");
   dmenu.querySelectorAll("button").forEach(b => b.onclick = e => {
     e.stopPropagation(); drive = b.dataset.d;
-    pcBtn.textContent = drive ? `Drive ${drive.slice(0,2)} ▾` : "Whole PC ▾";
+    pcBtn.textContent = drive ? `${dname(drive)} ▾` : "Whole PC ▾";
     closeDrives(); setMode("pc");
   });
   dmenu.hidden = false; pcBtn.setAttribute("aria-expanded", true); dmenu.querySelector("[aria-checked=true]")?.focus();
@@ -419,7 +453,7 @@ async function poll(){
   settings = s.settings; applySettings(); disk = s.disk || null;
   if (s.status === "scanning"){
     $("#scan").disabled = true;
-    const label = s.mode === "pc" ? (s.folder ? `drive ${s.folder.slice(0,2)}` : "your PC") : s.mode === "folder" ? s.folder : "Downloads";
+    const label = s.mode === "pc" ? (s.folder ? dname(s.folder, true) : "your PC") : s.mode === "folder" ? s.folder : "Downloads";
     if (!scanning){ scanning = true; scanMode = s.mode; items = []; foundSeen = 0;
       $("#body").innerHTML = `<div class="scanbar"><div class="orb"></div><span class="txt">Scanning ${esc(label)}… <b id="scanCount">0</b> files checked</span>
         <div class="prog"><i></i></div><button class="btn small" id="cancel">Stop and show results</button></div><div class="grid" id="grid"></div>`;
@@ -579,8 +613,10 @@ function card(i, k){
     pick(i, e.shiftKey);
   };
   el.onkeydown = e => { if (e.key === " " || e.key === "Enter"){ e.preventDefault(); pick(i, e.shiftKey) } };
-  el.onmouseenter = () => { clearTimeout(tipT); tipT = setTimeout(() => showTip(i, el), 650) };
-  el.onmouseleave = () => { clearTimeout(tipT); $("#tip").classList.remove("on") };
+  if (matchMedia("(hover: hover)").matches) {  // on touch screens a tap would pop the tip up and never close it
+    el.onmouseenter = () => { clearTimeout(tipT); tipT = setTimeout(() => showTip(i, el), 650) };
+    el.onmouseleave = () => { clearTimeout(tipT); $("#tip").classList.remove("on") };
+  }
   el._item = i;
   return el;
 }
@@ -927,6 +963,28 @@ addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#drop").cl
   if (!window.pywebview) return toast("Dragging a folder in works in the app window, not in a browser", true);
   setTimeout(poll, 400);
 });
+
+// ----- Android: this same page inside the phone app (its WebView adds EFCAndroid to the user agent) -----
+if (/\bEFCAndroid\b/.test(navigator.userAgent)) {
+  document.documentElement.classList.add("android");
+  // Phone words, rewritten as text appears, so every toast and dialog matches without a second copy of each string.
+  const WORDS = [[/Recycle Bin/g, "Trash"], [/Whole PC/g, "Whole phone"], [/whole PC/g, "whole phone"], [/your PC/g, "your phone"],
+    [/All drives/g, "Phone and SD cards"], [/ You can also drag any folder onto the window\./g, ""], [/\bClick\b/g, "Tap"], [/\bclick\b/g, "tap"]];
+  const fix = n => { const t = WORDS.reduce((v, [a, b]) => v.replace(a, b), n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t };
+  const walk = root => { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) fix(w.currentNode) };
+  walk(document.body);
+  new MutationObserver(ms => ms.forEach(m => m.type === "characterData" ? fix(m.target)
+    : m.addedNodes.forEach(n => n.nodeType === 3 ? fix(n) : n.nodeType === 1 && walk(n))))
+    .observe(document.body, {childList: true, subtree: true, characterData: true});
+}
+// The phone's Back button: close what's open; false lets the app close
+window.efcBack = () => {
+  if ($("#viewer").classList.contains("on")) closeViewer();
+  else if ($("#modal").classList.contains("on")) { if (!$(".modal").classList.contains("busy")) $("#mNo").click() }
+  else if ($("#pop").classList.contains("on")) $("#pop").classList.remove("on");
+  else return false;
+  return true;
+};
 
 setMode("downloads"); renderSide();
 poll().finally(() => setTimeout(endSplash, reduced() ? 0 : 350));  // just long enough for the logo to fade in

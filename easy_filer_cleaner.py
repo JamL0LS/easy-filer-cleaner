@@ -20,7 +20,7 @@ CATEGORIES = {
     "Video": "mp4 mkv avi mov wmv webm flv m4v mpg mpeg",
     "Audio": "mp3 wav flac aac ogg m4a wma opus mid midi oga",
     "Archives": "zip rar 7z tar gz bz2 xz tgz iso img cab",
-    "Installers": "exe msi msix appx appxbundle bat cmd",
+    "Installers": "exe msi msix appx appxbundle bat cmd apk xapk apks",
     "Code": "py js ts html htm css json xml yml yaml java c cpp h cs go rs sh ps1 sql ipynb",
     "Fonts": "ttf otf woff woff2",
     "3D models": "blend obj fbx stl gltf glb 3mf",
@@ -107,7 +107,7 @@ def human(n):
 
 
 def default_downloads():
-    return Path.home() / "Downloads"
+    return Path.home() / ("Download" if hasattr(sys, "getandroidapilevel") else "Downloads")  # Android names it Download
 
 
 def plan_moves(folder):

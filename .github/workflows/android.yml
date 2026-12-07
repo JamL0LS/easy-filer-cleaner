@@ -1,0 +1,42 @@
+# Builds the Android app (android/) and tests it on an emulator: install, scan, move to Trash.
+# Screenshots from the test show up as notes on the job's summary page.
+name: Android
+on:
+  push:
+    paths: ["android/**", "efc_app.py", "easy_filer_cleaner.py", "efc_ui.html", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"  # same as the app's Python, so Chaquopy can precompile it
+      - run: python test_easy_filer_cleaner.py
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - run: gradle -p android assembleRelease --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easy-filer-cleaner-android
+          path: android/app/build/outputs/apk/release/*.apk
+      - run: python -m pip install pillow
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disk-size: 4096M
+          script: python android/ci_smoke.py android/app/build/outputs/apk/release/app-release.apk
