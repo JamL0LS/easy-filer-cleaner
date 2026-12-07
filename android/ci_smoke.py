@@ -1,10 +1,10 @@
 """Emulator smoke test, run by .github/workflows/android.yml with the emulator already booted.
 
-Installs the APK, gives it file access, puts test files in Download, scans, moves the suggested
+Installs the APK (over the last released one, if given as a second argument), gives it file access, puts test files in Download, scans, moves the suggested
 files to the Trash and checks they really moved. Screenshots go into the job's annotations
 (small base64 JPEGs), so they can be read without downloading artifacts.
 """
-import base64, io, re, subprocess, sys, time, xml.etree.ElementTree as ET
+import base64, io, os, re, subprocess, sys, time, xml.etree.ElementTree as ET
 from PIL import Image
 
 PKG = "com.jamlols.easyfilercleaner"
@@ -22,12 +22,31 @@ def sh(cmd):
     return adb("shell", cmd).decode(errors="replace")
 
 
+LAST = {}
+
+
 def shot(name):
-    im = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p"))).convert("RGB")
-    im.thumbnail((400, 900))
+    """Saves a screenshot (uploaded as an artifact) and notes what text is on screen."""
+    png = adb("exec-out", "screencap", "-p")
+    os.makedirs("shots", exist_ok=True)
+    open(f"shots/{name}.png", "wb").write(png)
+    LAST.update(name=name, png=png)
+    seen = " | ".join(t for t, _ in nodes())
+    print(f"::notice title=on screen at {name}::{seen[:3900]}", flush=True)
+
+
+def report_last_shot():
+    """The last screenshot as a small JPEG in a few annotations (each holds about 4 KB of text)."""
+    if not LAST:
+        return
+    im = Image.open(io.BytesIO(LAST["png"])).convert("RGB")
+    im.thumbnail((360, 800))
     buf = io.BytesIO()
-    im.save(buf, "JPEG", quality=60)
-    print(f"::notice title=screenshot {name}::{base64.b64encode(buf.getvalue()).decode()}", flush=True)
+    im.save(buf, "JPEG", quality=45)
+    data = base64.b64encode(buf.getvalue()).decode()
+    parts = [data[i:i + 3900] for i in range(0, len(data), 3900)][:8]
+    for n, part in enumerate(parts, 1):
+        print(f"::warning title=screenshot {LAST['name']} {n}/{len(parts)}::{part}", flush=True)
 
 
 def nodes():
@@ -66,7 +85,13 @@ def tap(text, last=False, timeout=90):
     time.sleep(1.5)
 
 
-def main(apk):
+def main(apk, old_apk=None):
+    if old_apk:  # a real update: the last release first, then this build over it, keeping its data
+        adb("install", old_apk)
+        sh(f"appops set --uid {PKG} MANAGE_EXTERNAL_STORAGE allow")
+        sh(f"am start -W -n {PKG}/.MainActivity")
+        time.sleep(20)
+        sh(f"am force-stop {PKG}")
     adb("install", "-r", apk)
     sh(f"appops set --uid {PKG} MANAGE_EXTERNAL_STORAGE allow")
     sh(f"rm -rf /sdcard/Download/* '{TRASH}'; mkdir -p /sdcard/Download")
@@ -104,7 +129,13 @@ def main(apk):
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1])
+        main(*sys.argv[1:3])
+    except BaseException as e:
+        print(f"::error title=smoke test failed::{str(e)[:3900]}", flush=True)
+        raise
     finally:
+        report_last_shot()
         log = adb("logcat", "-d", "-s", "python.stderr:*", "python.stdout:*", "AndroidRuntime:E", check=False)
-        print(log.decode(errors="replace")[-20000:])
+        log = log.decode(errors="replace")
+        print(log[-20000:])
+        print(f"::warning title=python log::{log[-3900:] or 'empty'}", flush=True)
