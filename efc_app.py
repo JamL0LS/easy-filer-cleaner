@@ -10,14 +10,20 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.16"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.17"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
 IS_WIN = os.name == "nt"
+IS_ANDROID = hasattr(sys, "getandroidapilevel")
+ANDROID = None  # set by android/…/android_main.py to the app's Kotlin bridge: open files, pick folders, install updates
+INSTALLER_EXT = ".apk" if IS_ANDROID else ".msi"  # which release file is this platform's installer
 # What the app window (Edge WebView2) can show. Anything else gets "Open in its app".
 PREVIEW_IMG = {"jpg", "jpeg", "jfif", "pjpeg", "png", "apng", "gif", "webp", "bmp", "svg", "ico", "cur", "avif"}
 PREVIEW_VID = {"mp4", "webm", "m4v", "mov", "mkv", "ogv"}  # mov/mkv play when they hold H.264/VP9; else the viewer says so
+# Phone photo formats the WebView can't draw: on Android the app's Kotlin side turns them into JPEGs (send_file).
+PREVIEW_CONVERT = {"dng", "heic", "heif", "cr2", "nef", "arw", "raf", "orf", "rw2"} if IS_ANDROID else set()
+PREVIEW_VID_EXTRA = {"3gp"} if IS_ANDROID else set()
 PREVIEW_AUD = {"mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba"}
 PREVIEW_TXT = {"txt", "log", "md", "csv", "tsv", "json", "xml", "yaml", "yml", "toml", "ini", "cfg", "conf", "properties",
                "py", "js", "ts", "jsx", "tsx", "html", "htm", "css", "bat", "cmd", "ps1", "sh", "c", "h", "cpp", "hpp",
@@ -27,10 +33,12 @@ ZIP_LIKE = {"zip", "jar", "mrpack"}
 PEEK_BYTES = 64 * 1024
 SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin",
              "system volume information", "appdata", "node_modules", ".git", "steamapps",
-             "recovery", "$windows.~bt", "$windows.~ws", "onedrivetemp"}
+             "recovery", "$windows.~bt", "$windows.~ws", "onedrivetemp"} | ({"android"} if IS_ANDROID else set())  # Android/data is other apps' private storage
 DAY = 86400
 MAX_RESULTS = 5000
 CHUNK = 2 * 1024 * 1024
+# Off Windows deleted files go here instead of a Recycle Bin. Android sets it on the same storage, so moving is instant.
+TRASH = Path(os.environ.get("EFC_TRASH") or HERE / "_test_trash")
 
 state = {"status": "idle", "scanned": 0, "items": [], "known": {}, "mode": None, "error": None,
          "found": [], "cancel": False, "removed": {}, "scannedAt": None, "folder": None, "opts": (180, 500)}
@@ -66,7 +74,7 @@ class Cancelled(Exception):
 
 def user_folders():
     h = Path.home()
-    return [h / n for n in ("Downloads", "Desktop", "Documents", "Videos", "Pictures", "Music")]
+    return [h / n for n in ("Downloads", "Download", "Desktop", "Documents", "Videos", "Pictures", "Music", "Movies", "DCIM")]
 
 
 def item_for(path, st, reasons, select, is_dir=False, size=None, cat="Modpacks & launchers"):
@@ -84,7 +92,7 @@ def item_for(path, st, reasons, select, is_dir=False, size=None, cat="Modpacks &
 
 
 def preview_kind(ext):
-    for kind, exts in (("img", PREVIEW_IMG), ("video", PREVIEW_VID), ("audio", PREVIEW_AUD), ("pdf", {"pdf"}),
+    for kind, exts in (("img", PREVIEW_IMG | PREVIEW_CONVERT), ("video", PREVIEW_VID | PREVIEW_VID_EXTRA), ("audio", PREVIEW_AUD), ("pdf", {"pdf"}),
                        ("text", PREVIEW_TXT), ("archive", PREVIEW_ARC)):
         if ext in exts:
             return kind
@@ -135,6 +143,8 @@ def open_file(path, kind):
     "program" for .bat/.cmd/.js/.reg runs the file instead of showing it."""
     if IS_WIN:
         subprocess.Popen(["notepad.exe", path]) if kind == "text" else os.startfile(path)
+    elif ANDROID:
+        ANDROID.openFile(path)
 
 
 def add_warnings(items):
@@ -168,7 +178,7 @@ def reasons_for(name, st, now, age_days, min_bytes, in_temp=False, loose_spot=Fa
         pre = in_downloads and idle >= 1
     if in_temp and idle >= 7:
         r.append("Temporary file"); pre = True
-    if loose_spot and efc.EXT_TO_CAT.get(ext) == "Installers" and ext in {"exe", "msi"}:
+    if loose_spot and efc.EXT_TO_CAT.get(ext) == "Installers" and ext in {"exe", "msi", "apk"}:
         r.append("Installer, probably already installed"); pre = True
     # idle uses the modified date, not "last opened": Windows often doesn't track opens,
     # and reading a file to check its contents would reset that date anyway.
@@ -221,7 +231,12 @@ ARCHIVE_EXTS = ("zip", "rar", "7z", "tar", "gz", "tgz")
 
 
 def drives():
-    """Drive letters that exist, like ["C:\\", "D:\\"]."""
+    """Drive letters that exist, like ["C:\\", "D:\\"]. On Android: SD cards and USB sticks, like ["/storage/1A2B-3C4D"]."""
+    if IS_ANDROID:
+        try:
+            return sorted(e.path for e in os.scandir("/storage") if e.name not in ("emulated", "self") and os.access(e.path, os.R_OK))
+        except OSError:
+            return []
     return [f"{d}:\\" for d in string.ascii_uppercase if os.path.isdir(f"{d}:\\")] if IS_WIN else []
 
 
@@ -362,9 +377,8 @@ def load_last_scan():
 def recycle(path):
     """Send to the Recycle Bin. Returns None on success, else an error string."""
     if not IS_WIN:  # for testing on other systems: move into a local trash folder
-        trash = HERE / "_test_trash"
-        trash.mkdir(exist_ok=True)
-        shutil.move(path, efc.unique(trash / Path(path).name))
+        TRASH.mkdir(parents=True, exist_ok=True)
+        shutil.move(path, efc.unique(TRASH / Path(path).name))
         return None
     from ctypes import wintypes
 
@@ -384,7 +398,7 @@ def recycle(path):
 def bin_info():
     """Size and item count of the Recycle Bin on all drives."""
     if not IS_WIN:  # test stand-in: the local trash folder used by recycle()
-        t = HERE / "_test_trash"
+        t = TRASH
         files = [f for f in t.rglob("*") if f.is_file()] if t.exists() else []
         return {"size": sum(f.stat().st_size for f in files), "count": len(list(t.iterdir())) if t.exists() else 0}
 
@@ -400,7 +414,7 @@ def bin_info():
 def empty_bin():
     """Delete everything in the Recycle Bin for good. Returns None on success, else an error string."""
     if not IS_WIN:
-        shutil.rmtree(HERE / "_test_trash", ignore_errors=True)
+        shutil.rmtree(TRASH, ignore_errors=True)
         return None
     SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND = 0x1, 0x2, 0x4
     rc = ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND)
@@ -465,7 +479,7 @@ def bin_record_path(data):
 def restore_from_bin(orig):
     """Undo a Recycle Bin move: find the bin's $I record for this path and rename $R back."""
     if not IS_WIN:  # test stand-in: the local trash folder used by recycle()
-        src = HERE / "_test_trash" / Path(orig).name
+        src = TRASH / Path(orig).name
         if src.exists() and not os.path.exists(orig):
             shutil.move(str(src), orig)
             return True
@@ -574,7 +588,7 @@ def ver(s):
 
 
 def check_update():
-    """Latest GitHub release: is it newer than this copy, and where is its .msi?"""
+    """Latest GitHub release: is it newer than this copy, and where is its .msi (.apk on Android)?"""
     req = urllib.request.Request(f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest",
                                  headers={"Accept": "application/vnd.github+json", "User-Agent": "EasyFilerCleaner"})
     try:
@@ -585,9 +599,10 @@ def check_update():
     except (OSError, ValueError):
         return {"current": VERSION, "error": "Couldn't reach GitHub. Check your internet."}
     tag = rel.get("tag_name") or ""
-    msi = next((a for a in rel.get("assets", []) if a.get("name", "").lower().endswith(".msi")), None)
+    msi = next((a for a in rel.get("assets", []) if a.get("name", "").lower().endswith(INSTALLER_EXT)), None)
     return {"current": VERSION, "latest": tag.lstrip("vV"), "newer": bool(tag) and ver(tag) > ver(VERSION),
             "notes": (rel.get("body") or "")[:3000], "page": rel.get("html_url"),
+            # "msi" is this platform's installer: the .apk on Android
             "msi": msi and {"url": msi["browser_download_url"], "size": msi["size"], "name": msi["name"]}}
 
 
@@ -650,6 +665,8 @@ def install_update():
             env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
             subprocess.Popen(update_command(dest, machine_product_code(), USER_EXE, os.getpid()), creationflags=0x08000000, env=env)
             threading.Timer(1.5, lambda: os._exit(0)).start()  # let go of this exe so the installer can replace it
+        elif ANDROID:
+            ANDROID.installApk(str(dest))  # Android's own installer takes over, then reopens nothing: the user taps the app
     except Exception as e:  # anything here must reach the page, not kill the thread silently
         upd.update(status="error", error=str(e))
 
@@ -785,6 +802,16 @@ class Handler(BaseHTTPRequestHandler):
             item = state["known"].get(p)
         if not item or item["isDir"] or item["preview"] not in ("img", "video", "audio", "pdf"):
             return self.send_error(404)
+        if Path(p).suffix.lower().lstrip(".") in PREVIEW_CONVERT:
+            jpeg = ANDROID.jpeg(p, 1600)  # None when Android can't decode it either
+            if jpeg is None:
+                return self.send_error(404)
+            body = bytes(jpeg)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
         try:
             size = os.path.getsize(p)
             f = open(p, "rb")
@@ -911,6 +938,8 @@ WINDOW = None
 
 def pick_folder():
     """Windows' own folder picker, shown by the app window."""
+    if ANDROID:
+        return {"path": ANDROID.pickFolder()}
     if not WINDOW:
         return {"error": "The folder picker only works in the app window"}
     import webview

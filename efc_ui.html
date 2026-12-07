@@ -70,7 +70,7 @@ aside h4{margin:16px 10px 6px;font-size:12px;color:var(--faint);font-weight:600}
 .summary .last{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--faint)}
 .summary .last button{color:var(--accent);font-weight:600;font-size:12px}
 
-.content{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
+.content{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative;overflow:hidden}  /* the hidden selection bar sits below it: without this the whole page scrolls on phones */
 .toolbar{display:flex;gap:10px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line)}
 .search{flex:1;max-width:340px;display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;transition:border-color .2s}
 .search:focus-within{border-color:var(--accent)}
@@ -167,6 +167,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 .bar{position:absolute;left:50%;bottom:20px;transform:translate(-50%,140%);display:flex;gap:10px;align-items:center;padding:8px 8px 8px 16px;background:var(--panel);border:1px solid var(--line2);border-radius:8px;box-shadow:0 8px 24px #0006;transition:transform .3s var(--ease);z-index:6;white-space:nowrap}
 .bar.on{transform:translate(-50%,0)}
 .bar .count{margin-right:8px}.bar .count b{font-size:16px}
+.bar .sh{display:none}
 .bar .count span{color:var(--dim);margin-left:6px;font-variant-numeric:tabular-nums}
 
 .scanbar{display:flex;align-items:center;gap:14px;padding:12px 16px;margin-bottom:16px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);animation:rise .4s var(--ease) both}
@@ -260,6 +261,51 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 @keyframes grow{from{transform:scaleX(0);opacity:0}}
 
 .reduce *,.reduce *::before,.reduce *::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}
+/* Phones (the Android app) and narrow windows: one column, the side list becomes a row of chips */
+@media (max-width:760px){
+  header{flex-wrap:wrap;gap:8px;padding:10px 12px}
+  .logo{flex:1}
+  .seg{order:3;flex:1 1 100%}.seg button{flex:1}
+  .opts{order:4;margin-left:0;width:100%;flex-wrap:wrap}
+  .opt{flex:1 1 40%;justify-content:space-between}
+  #scan,#binBtn{flex:1}
+  .pop{top:100%;right:8px;left:8px;width:auto}
+  main{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  aside{display:flex;align-items:center;gap:6px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px 10px}
+  aside h4{display:none}
+  #views,#cats{display:contents}
+  .cat{width:auto;flex:none;white-space:nowrap;border:1px solid var(--line);padding:6px 10px}
+  .summary{flex:none;margin:0;padding:6px 10px}.summary b{font-size:16px}
+  .toolbar{flex-wrap:wrap;padding:8px 12px;gap:8px}.search{max-width:none;flex:1 1 100%}
+  .tb-note{display:none}
+  .scroll{padding:12px 12px 170px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .thumb{height:110px}
+  /* one row: short button labels, count without the word "selected" */
+  .bar{left:6px;right:6px;bottom:6px;transform:translateY(140%);gap:4px;padding:6px}
+  .bar.on{transform:none}
+  .bar .btn{flex:1 1 auto;min-width:0;padding:7px 4px;font-size:13px}
+  .bar .lg{display:none}.bar .sh{display:inline}
+  .bar .count{margin:0 2px;display:flex;flex-direction:column;line-height:1.1}
+  .bar .count span{margin:0;font-size:11px}
+  .toasts{left:10px;right:10px;top:10px}.toast,.upd{max-width:none;width:auto}
+  .viewer .vprev{left:4px}.viewer .vnext{right:4px}
+  /* after a scan the controls fold into one button, so the files get the screen */
+  .has-results #fold{display:inline-flex;gap:6px}
+  .folded .seg,.folded .opts,.folded aside,.folded .search{display:none}
+  .folded .logo{font-size:14px}
+  .disk .top{flex-wrap:wrap;gap:2px 12px}
+  #fold[aria-expanded=true] .chev{transform:rotate(180deg)}
+}
+#fold{display:none;align-items:center}#fold .chev{transition:transform .25s var(--ease)}
+/* Touch screens have no hover: the card buttons get their own row under the text, away from the preview you tap to open */
+@media (hover:none){
+  .card{display:flex;flex-direction:column}
+  .hov{position:static;opacity:1;transform:none;justify-content:flex-end;padding:0 10px 10px;margin-top:auto}
+  .card:hover .flag,.card:focus-within .flag{opacity:1}
+}
+/* Things the phone app can't do: show a file in its folder, the weekly Windows reminder, drag-and-drop */
+.android .hov [data-a=reveal],.android #vReveal,.android .prow:has(#swRemind),.android .drop{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
 </style>
 </head>
@@ -268,6 +314,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 <div class="app">
   <header>
     <div class="logo"><img id="logoImg" alt="">Easy Filer Cleaner</div>
+    <button class="btn small" id="fold" aria-expanded="false" title="Show scan options, search and file types"><span id="foldText"></span> <span class="chev">▾</span></button>
     <div class="seg" id="mode" role="group" aria-label="What to scan">
       <span class="pill"></span>
       <button data-m="downloads" aria-pressed="true">Downloads</button>
@@ -312,12 +359,12 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
       </div>
       <div class="scroll" id="scroll"><div id="body"></div></div>
       <div class="bar" id="bar">
-        <div class="count"><b id="selN">0</b> selected<span id="selSize"></span></div>
-        <button class="btn" id="selSug">Select suggested</button>
+        <div class="count"><b id="selN">0</b><span class="lg"> selected</span><span id="selSize"></span></div>
+        <button class="btn" id="selSug"><span class="lg">Select suggested</span><span class="sh">Suggested</span></button>
         <button class="btn" id="selNone">Clear</button>
-        <button class="btn" id="sortBtn">Sort into folders</button>
-        <button class="btn" id="moveBtn" title="Move everything selected to a folder you pick, on any drive">Move to…</button>
-        <button class="btn danger" id="delBtn">Move to Recycle Bin</button>
+        <button class="btn" id="sortBtn"><span class="lg">Sort into folders</span><span class="sh">Sort</span></button>
+        <button class="btn" id="moveBtn" title="Move everything selected to a folder you pick, on any drive"><span class="lg">Move to…</span><span class="sh">Move</span></button>
+        <button class="btn danger" id="delBtn"><span class="lg">Move to Recycle Bin</span><span class="sh">Remove</span></button>
       </div>
     </section>
   </main>
@@ -387,16 +434,17 @@ function setMode(m){
 $('#mode [data-m="downloads"]').onclick = () => setMode("downloads");
 // Whole PC is a drop-down: all drives, or one drive at a time
 const pcBtn = $('#mode [data-m="pc"]'), dmenu = $("#dmenu");
+const dname = (d, low) => d.startsWith("/") ? "SD card" : (low ? "drive " : "Drive ") + d.slice(0,2);  // "/storage/1A2B-3C4D" on Android
 function closeDrives(){ dmenu.hidden = true; pcBtn.setAttribute("aria-expanded", false) }
 pcBtn.onclick = async () => {
   setMode("pc");
   if (!dmenu.hidden) return closeDrives();
   const ds = await api("/api/drives");
   const row = (d, name, info) => `<button role="menuitemradio" aria-checked="${d === drive}" data-d="${esc(d)}"><span>${esc(name)}</span><small>${esc(info)}</small></button>`;
-  dmenu.innerHTML = row("", "All drives", "") + ds.map(x => row(x.drive, `Drive ${x.drive.slice(0,2)}${x.system ? " (Windows)" : ""}`, `${human(x.free)} free of ${human(x.total)}`)).join("");
+  dmenu.innerHTML = row("", "All drives", "") + ds.map(x => row(x.drive, dname(x.drive) + (x.system ? " (Windows)" : ""), `${human(x.free)} free of ${human(x.total)}`)).join("");
   dmenu.querySelectorAll("button").forEach(b => b.onclick = e => {
     e.stopPropagation(); drive = b.dataset.d;
-    pcBtn.textContent = drive ? `Drive ${drive.slice(0,2)} ▾` : "Whole PC ▾";
+    pcBtn.textContent = drive ? `${dname(drive)} ▾` : "Whole PC ▾";
     closeDrives(); setMode("pc");
   });
   dmenu.hidden = false; pcBtn.setAttribute("aria-expanded", true); dmenu.querySelector("[aria-checked=true]")?.focus();
@@ -419,7 +467,7 @@ async function poll(){
   settings = s.settings; applySettings(); disk = s.disk || null;
   if (s.status === "scanning"){
     $("#scan").disabled = true;
-    const label = s.mode === "pc" ? (s.folder ? `drive ${s.folder.slice(0,2)}` : "your PC") : s.mode === "folder" ? s.folder : "Downloads";
+    const label = s.mode === "pc" ? (s.folder ? dname(s.folder, true) : "your PC") : s.mode === "folder" ? s.folder : "Downloads";
     if (!scanning){ scanning = true; scanMode = s.mode; items = []; foundSeen = 0;
       $("#body").innerHTML = `<div class="scanbar"><div class="orb"></div><span class="txt">Scanning ${esc(label)}… <b id="scanCount">0</b> files checked</span>
         <div class="prog"><i></i></div><button class="btn small" id="cancel">Stop and show results</button></div><div class="grid" id="grid"></div>`;
@@ -442,7 +490,7 @@ async function poll(){
     scanMode = s.mode; items = s.items;
     // Suggested picks, but anything you ticked or unticked while results streamed in stays as you left it
     sel = new Set(items.filter(i => touched.has(i.path) ? touched.get(i.path) : suggested(i)).map(i => i.path)); touched.clear();
-    view = "all"; cat = null; showLast(s); renderSide(); render(); updateBar();
+    view = "all"; cat = null; showLast(s); renderSide(); render(); updateBar(); fold(true);
   } else hero(s.downloads);
 }
 let lastAt = null;
@@ -472,6 +520,8 @@ function renderSide(){
   $("#sumSize").textContent = items.length ? human(total) : "—";
   const where = scanMode === "pc" ? " across your PC" : scanMode === "folder" ? " in that folder" : " in Downloads";
   $("#sumText").textContent = items.length ? `${items.length.toLocaleString()} files found${where}` : "Run a scan to see your files";
+  $("#foldText").textContent = `${human(total)} · ${items.length.toLocaleString()} files`;
+  document.body.classList.toggle("has-results", items.length > 0);
   const v = [["all","All files",items.length], ["suggested","Suggested to remove",items.filter(suggested).length],
              ["selected","Selected",items.filter(i=>sel.has(i.path)).length], ["warn","Needs a look",items.filter(i=>i.warn||i.inUse).length]];
   $("#views").innerHTML = v.map(([k,l,n]) => `<button class="cat ${view===k&&!cat?"on":""}" data-v="${k}"><span class="dot" style="background:${k==="warn"?"var(--warn)":k==="all"?"var(--text)":"var(--accent)"}"></span>${l}<span class="n">${n}</span></button>`).join("");
@@ -491,7 +541,7 @@ function diskBar(){
   const used = disk.total - disk.free, cats = byCat(), found = cats.reduce((a,[,o]) => a+o.s, 0);
   const segs = cats.map(([c,o]) => ({c, s:o.s, col:COLORS[c]||"#888", name:label(c)}));
   segs.push({s: Math.max(0, used - found), col:"var(--line2)", name:"Everything else"}, {s: disk.free, col:"transparent", name:"Free"});
-  return `<div class="disk"><div class="top"><span>Drive ${esc(disk.drive)} · <b>${human(disk.free)}</b> free of ${human(disk.total)}</span><span>Found here: <b>${human(found)}</b></span></div>
+  return `<div class="disk"><div class="top"><span>${disk.drive === "/" ? "Storage" : "Drive " + esc(disk.drive)} · <b>${human(disk.free)}</b> free of ${human(disk.total)}</span><span>Found here: <b>${human(found)}</b></span></div>
     <div class="barline">${segs.map(g => `<button style="flex-grow:${g.s};background:${g.col}" title="${esc(g.name)}: ${human(g.s)}" ${g.c?`data-c="${esc(g.c)}"`:"disabled"} aria-label="${esc(g.name)} ${human(g.s)}"></button>`).join("")}</div>
     <div class="legend">${segs.filter(g=>g.c).map(g => `<span><i style="background:${g.col}"></i>${esc(g.name)} ${human(g.s)}</span>`).join("")}<span><i style="background:var(--line2)"></i>Everything else</span></div></div>`;
 }
@@ -579,8 +629,10 @@ function card(i, k){
     pick(i, e.shiftKey);
   };
   el.onkeydown = e => { if (e.key === " " || e.key === "Enter"){ e.preventDefault(); pick(i, e.shiftKey) } };
-  el.onmouseenter = () => { clearTimeout(tipT); tipT = setTimeout(() => showTip(i, el), 650) };
-  el.onmouseleave = () => { clearTimeout(tipT); $("#tip").classList.remove("on") };
+  if (matchMedia("(hover: hover)").matches) {  // on touch screens a tap would pop the tip up and never close it
+    el.onmouseenter = () => { clearTimeout(tipT); tipT = setTimeout(() => showTip(i, el), 650) };
+    el.onmouseleave = () => { clearTimeout(tipT); $("#tip").classList.remove("on") };
+  }
   el._item = i;
   return el;
 }
@@ -899,7 +951,8 @@ function tour(n){
   tourAt = sel_ ? n : -1;
   if (!sel_){ ["#tourDim","#tourRing","#tourCard"].forEach(s => { $(s).classList.remove("on"); $(s).hidden = s !== "#tourDim" });
     if (!settings.tourDone) setSetting("tourDone", true); return }
-  if (sel_ === "#bar") $("#bar").classList.add("on");
+  // the bar slides up first: measure it once it's in place, or the ring lands below the screen (seen on phones)
+  if (sel_ === "#bar" && !$("#bar").classList.contains("on")) { $("#bar").classList.add("on"); setTimeout(() => tour(n), 350) }
   $("#tourDim").classList.add("on"); $("#tourRing").hidden = $("#tourCard").hidden = false;
   const r = $(sel_).getBoundingClientRect(), ring = $("#tourRing"), c = $("#tourCard");
   // Clamp to the window so the ring is never cut off at an edge (6px padding, 4px margin).
@@ -927,6 +980,31 @@ addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("#drop").cl
   if (!window.pywebview) return toast("Dragging a folder in works in the app window, not in a browser", true);
   setTimeout(poll, 400);
 });
+
+// ----- Android: this same page inside the phone app (its WebView adds EFCAndroid to the user agent) -----
+if (/\bEFCAndroid\b/.test(navigator.userAgent)) {
+  document.documentElement.classList.add("android");
+  // Phone words, rewritten as text appears, so every toast and dialog matches without a second copy of each string.
+  const WORDS = [[/Recycle Bin/g, "Trash"], [/Whole PC/g, "Whole phone"], [/whole PC/g, "whole phone"], [/your PC/g, "your phone"],
+    [/All drives/g, "Phone and SD cards"], [/ You can also drag any folder onto (this|the) window\./g, ""], [/, hover to see details, and Shift-click to pick a range/g, ""], [/\bClick\b/g, "Tap"], [/\bclick\b/g, "tap"]];
+  const fix = n => { const t = WORDS.reduce((v, [a, b]) => v.replace(a, b), n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t };
+  const walk = root => { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) fix(w.currentNode) };
+  walk(document.body);
+  new MutationObserver(ms => ms.forEach(m => m.type === "characterData" ? fix(m.target)
+    : m.addedNodes.forEach(n => n.nodeType === 3 ? fix(n) : n.nodeType === 1 && walk(n))))
+    .observe(document.body, {childList: true, subtree: true, characterData: true});
+}
+// Phones: fold the scan controls away once there are results; the button brings them back
+function fold(on){ document.body.classList.toggle("folded", on); $("#fold").setAttribute("aria-expanded", !on) }
+$("#fold").onclick = () => fold(!document.body.classList.contains("folded"));
+// The phone's Back button: close what's open; false lets the app close
+window.efcBack = () => {
+  if ($("#viewer").classList.contains("on")) closeViewer();
+  else if ($("#modal").classList.contains("on")) { if (!$(".modal").classList.contains("busy")) $("#mNo").click() }
+  else if ($("#pop").classList.contains("on")) $("#pop").classList.remove("on");
+  else return false;
+  return true;
+};
 
 setMode("downloads"); renderSide();
 poll().finally(() => setTimeout(endSplash, reduced() ? 0 : 350));  // just long enough for the logo to fade in

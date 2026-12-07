@@ -15,16 +15,16 @@ from collections import defaultdict
 from pathlib import Path
 
 CATEGORIES = {
-    "Documents": "pdf doc docx odt rtf txt md xls xlsx ods csv ppt pptx odp epub log",
-    "Images": "jpg jpeg png gif bmp webp tif tiff svg ico heic psd raw cr2 nef dng avif ani",
-    "Video": "mp4 mkv avi mov wmv webm flv m4v mpg mpeg",
-    "Audio": "mp3 wav flac aac ogg m4a wma opus mid midi oga",
+    "Documents": "pdf doc docx odt rtf txt md xls xlsx ods csv ppt pptx odp epub log vcf ics",
+    "Images": "jpg jpeg png gif bmp webp tif tiff svg ico heic heif psd raw cr2 nef dng arw raf orf rw2 avif ani jfif",
+    "Video": "mp4 mkv avi mov wmv webm flv m4v mpg mpeg 3gp 3g2 mts m2ts",
+    "Audio": "mp3 wav flac aac ogg m4a wma opus mid midi oga amr awb 3ga m4b mka",
     "Archives": "zip rar 7z tar gz bz2 xz tgz iso img cab",
-    "Installers": "exe msi msix appx appxbundle bat cmd",
+    "Installers": "exe msi msix appx appxbundle bat cmd apk xapk apks apkm",
     "Code": "py js ts html htm css json xml yml yaml java c cpp h cs go rs sh ps1 sql ipynb",
     "Fonts": "ttf otf woff woff2",
     "3D models": "blend obj fbx stl gltf glb 3mf",
-    "Game files": "jar mrpack litemod nbt mcpack mcworld pak vpk sav rbxl ttmp2 pmp",
+    "Game files": "jar mrpack litemod nbt mcpack mcworld pak vpk sav rbxl ttmp2 pmp obb",
     "Torrents": "torrent",
 }
 EXT_TO_CAT = {e: cat for cat, exts in CATEGORIES.items() for e in exts.split()}
@@ -41,7 +41,7 @@ SIGNATURES = [
 ]
 # Extensions that are legitimately one of the containers above.
 SAME_FAMILY = {
-    "zip": "zip docx xlsx pptx odt ods odp epub jar mrpack apk appx msix appxbundle mcpack mcworld ipynb",
+    "zip": "zip docx xlsx pptx odt ods odp epub jar mrpack apk xapk apks apkm appx msix appxbundle mcpack mcworld ipynb",
     "ole": "doc xls ppt msi",
     "riff": "wav avi webp",
     "exe": "exe dll scr",
@@ -107,7 +107,7 @@ def human(n):
 
 
 def default_downloads():
-    return Path.home() / "Downloads"
+    return Path.home() / ("Download" if hasattr(sys, "getandroidapilevel") else "Downloads")  # Android names it Download
 
 
 def plan_moves(folder):

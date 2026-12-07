@@ -119,16 +119,29 @@ jobs:
           name: msi-logs
           path: "*.log"
 
+  # The Android app, signed and tested on an emulator (updating from the last released APK when there is one).
+  android:
+    uses: ./.github/workflows/android.yml
+    with:
+      release: true
+    secrets: inherit
+
   release:
-    needs: [msi, upgrade-test]
+    needs: [msi, upgrade-test, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: msi
+      - uses: actions/download-artifact@v4
+        continue-on-error: true  # no signing key set up yet: the release goes out without the APK
+        with:
+          name: easy-filer-cleaner-android
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           msi=$(ls *.msi); v=${msi#Easy Filer Cleaner Setup }; v=${v%.msi}
-          gh release create "v$v" "$msi" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Easy Filer Cleaner $v" --notes-file notes.md
+          files=("$msi")
+          if [ -f app-release.apk ]; then mv app-release.apk "Easy Filer Cleaner $v.apk"; files+=("Easy Filer Cleaner $v.apk"); fi
+          gh release create "v$v" "${files[@]}" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Easy Filer Cleaner $v" --notes-file notes.md

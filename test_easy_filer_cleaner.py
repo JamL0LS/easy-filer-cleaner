@@ -93,7 +93,7 @@ print("workshop checks passed")
 
 # undo of sort and Recycle Bin, "never suggest", and remembering the last scan
 with tempfile.TemporaryDirectory() as t:
-    d = Path(t); efc_app.APPDIR = d / "appdata"; efc_app.HERE = d
+    d = Path(t); efc_app.APPDIR = d / "appdata"; efc_app.TRASH = d / "_test_trash"
     (d / "a.exe").write_bytes(b"MZ"); (d / "b.msi").write_bytes(b"x")
     efc_app.settings["ignored"] = []
     efc_app.run_scan("downloads", d, 180, 500)
@@ -113,7 +113,7 @@ with tempfile.TemporaryDirectory() as t:
 print("undo / ignore / last-scan checks passed")
 
 # Recycle Bin size and emptying (test stand-in uses the local _test_trash folder)
-trash = efc_app.HERE / "_test_trash"
+trash = efc_app.TRASH
 trash.mkdir(parents=True, exist_ok=True)
 (trash / "x.bin").write_bytes(b"1234")
 assert efc_app.bin_info() == {"size": 4, "count": 1}, efc_app.bin_info()
