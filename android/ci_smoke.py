@@ -94,7 +94,12 @@ def main(apk, old_apk=None):
         sh(f"am force-stop {PKG}")
     adb("install", "-r", apk)
     sh(f"appops set --uid {PKG} MANAGE_EXTERNAL_STORAGE allow")
-    sh(f"rm -rf /sdcard/Download/* '{TRASH}'; mkdir -p /sdcard/Download")
+    for _ in range(30):  # shared storage mounts a little after boot; writing to it before then fails
+        if adb("shell", "mkdir -p /sdcard/Download && touch /sdcard/Download/.ready", check=False) == b"" and \
+                "ready" in sh("ls -a /sdcard/Download"):
+            break
+        time.sleep(2)
+    sh(f"rm -rf /sdcard/Download/* /sdcard/Download/.ready '{TRASH}'")
     sh("dd if=/dev/zero of=/sdcard/Download/big-modpack.zip bs=1048576 count=520 2>/dev/null")
     sh("echo 'PK' > /sdcard/Download/old-game-setup.apk; touch -t 202301010000 /sdcard/Download/old-game-setup.apk")
     sh("echo hello > /sdcard/Download/notes.txt")
