@@ -70,7 +70,7 @@ aside h4{margin:16px 10px 6px;font-size:12px;color:var(--faint);font-weight:600}
 .summary .last{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--faint)}
 .summary .last button{color:var(--accent);font-weight:600;font-size:12px}
 
-.content{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
+.content{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative;overflow:hidden}  /* the hidden selection bar sits below it: without this the whole page scrolls on phones */
 .toolbar{display:flex;gap:10px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line)}
 .search{flex:1;max-width:340px;display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;transition:border-color .2s}
 .search:focus-within{border-color:var(--accent)}
@@ -936,7 +936,8 @@ function tour(n){
   tourAt = sel_ ? n : -1;
   if (!sel_){ ["#tourDim","#tourRing","#tourCard"].forEach(s => { $(s).classList.remove("on"); $(s).hidden = s !== "#tourDim" });
     if (!settings.tourDone) setSetting("tourDone", true); return }
-  if (sel_ === "#bar") $("#bar").classList.add("on");
+  // the bar slides up first: measure it once it's in place, or the ring lands below the screen (seen on phones)
+  if (sel_ === "#bar" && !$("#bar").classList.contains("on")) { $("#bar").classList.add("on"); setTimeout(() => tour(n), 350) }
   $("#tourDim").classList.add("on"); $("#tourRing").hidden = $("#tourCard").hidden = false;
   const r = $(sel_).getBoundingClientRect(), ring = $("#tourRing"), c = $("#tourCard");
   // Clamp to the window so the ring is never cut off at an edge (6px padding, 4px margin).
@@ -970,7 +971,7 @@ if (/\bEFCAndroid\b/.test(navigator.userAgent)) {
   document.documentElement.classList.add("android");
   // Phone words, rewritten as text appears, so every toast and dialog matches without a second copy of each string.
   const WORDS = [[/Recycle Bin/g, "Trash"], [/Whole PC/g, "Whole phone"], [/whole PC/g, "whole phone"], [/your PC/g, "your phone"],
-    [/All drives/g, "Phone and SD cards"], [/ You can also drag any folder onto (this|the) window\./g, ""], [/\bClick\b/g, "Tap"], [/\bclick\b/g, "tap"]];
+    [/All drives/g, "Phone and SD cards"], [/ You can also drag any folder onto (this|the) window\./g, ""], [/, hover to see details, and Shift-click to pick a range/g, ""], [/\bClick\b/g, "Tap"], [/\bclick\b/g, "tap"]];
   const fix = n => { const t = WORDS.reduce((v, [a, b]) => v.replace(a, b), n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t };
   const walk = root => { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) fix(w.currentNode) };
   walk(document.body);

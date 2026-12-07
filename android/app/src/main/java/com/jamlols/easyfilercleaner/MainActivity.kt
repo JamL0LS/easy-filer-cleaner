@@ -6,6 +6,8 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,12 +19,15 @@ import android.webkit.MimeTypeMap
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowInsetsCompat
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
 
@@ -54,7 +59,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        setContentView(web)
+        // Android 15 draws apps under the status and navigation bars: pad the page so nothing hides behind them.
+        val root = FrameLayout(this).apply { setBackgroundColor(0xFF060607.toInt()); addView(web) }
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = WindowInsetsCompat.toWindowInsetsCompat(insets, v)
+                .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 web.evaluateJavascript("window.efcBack ? efcBack() : false") { closed -> if (closed != "true") finish() }
@@ -150,6 +163,22 @@ object Bridge {
         .getMimeTypeFromExtension(File(path).extension.lowercase()) ?: "*/*", chooser = true)
 
     fun installApk(path: String) = view(File(path), "application/vnd.android.package-archive", chooser = false)
+
+    /** A JPEG of a photo the WebView can't show (DNG, HEIC...), at most maxSide pixels wide or tall; null if Android can't read it. */
+    @Synchronized  // one at a time: a grid full of 80 MB raw photos would otherwise run out of memory
+    fun jpeg(path: String, maxSide: Int): ByteArray? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+        val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        return ByteArrayOutputStream().use { out ->
+            bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            bmp.recycle()
+            out.toByteArray()
+        }
+    }
 
     /** Blocks until the person picks a folder or backs out (then null). */
     fun pickFolder(): String? {

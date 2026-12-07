@@ -21,6 +21,9 @@ INSTALLER_EXT = ".apk" if IS_ANDROID else ".msi"  # which release file is this p
 # What the app window (Edge WebView2) can show. Anything else gets "Open in its app".
 PREVIEW_IMG = {"jpg", "jpeg", "jfif", "pjpeg", "png", "apng", "gif", "webp", "bmp", "svg", "ico", "cur", "avif"}
 PREVIEW_VID = {"mp4", "webm", "m4v", "mov", "mkv", "ogv"}  # mov/mkv play when they hold H.264/VP9; else the viewer says so
+# Phone photo formats the WebView can't draw: on Android the app's Kotlin side turns them into JPEGs (send_file).
+PREVIEW_CONVERT = {"dng", "heic", "heif", "cr2", "nef", "arw", "raf", "orf", "rw2"} if IS_ANDROID else set()
+PREVIEW_VID_EXTRA = {"3gp"} if IS_ANDROID else set()
 PREVIEW_AUD = {"mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba"}
 PREVIEW_TXT = {"txt", "log", "md", "csv", "tsv", "json", "xml", "yaml", "yml", "toml", "ini", "cfg", "conf", "properties",
                "py", "js", "ts", "jsx", "tsx", "html", "htm", "css", "bat", "cmd", "ps1", "sh", "c", "h", "cpp", "hpp",
@@ -89,7 +92,7 @@ def item_for(path, st, reasons, select, is_dir=False, size=None, cat="Modpacks &
 
 
 def preview_kind(ext):
-    for kind, exts in (("img", PREVIEW_IMG), ("video", PREVIEW_VID), ("audio", PREVIEW_AUD), ("pdf", {"pdf"}),
+    for kind, exts in (("img", PREVIEW_IMG | PREVIEW_CONVERT), ("video", PREVIEW_VID | PREVIEW_VID_EXTRA), ("audio", PREVIEW_AUD), ("pdf", {"pdf"}),
                        ("text", PREVIEW_TXT), ("archive", PREVIEW_ARC)):
         if ext in exts:
             return kind
@@ -799,6 +802,16 @@ class Handler(BaseHTTPRequestHandler):
             item = state["known"].get(p)
         if not item or item["isDir"] or item["preview"] not in ("img", "video", "audio", "pdf"):
             return self.send_error(404)
+        if Path(p).suffix.lower().lstrip(".") in PREVIEW_CONVERT:
+            jpeg = ANDROID.jpeg(p, 1600)  # None when Android can't decode it either
+            if jpeg is None:
+                return self.send_error(404)
+            body = bytes(jpeg)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
         try:
             size = os.path.getsize(p)
             f = open(p, "rb")
