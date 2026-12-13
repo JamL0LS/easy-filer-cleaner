@@ -4,7 +4,7 @@ Everything runs on your PC; the page talks only to this program on 127.0.0.1.
 Deleting sends files to the Recycle Bin, so you can restore them.
 """
 import ctypes, heapq, json, mimetypes, os, re, secrets, shutil, string, subprocess, sys, threading, time, urllib.error, urllib.request, webbrowser, zipfile
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, TimeoutError as FutureTimeout, wait
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -37,10 +37,7 @@ SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "
              "recovery", "$windows.~bt", "$windows.~ws", "onedrivetemp"} | ({"android"} if IS_ANDROID else set())  # Android/data is other apps' private storage
 DAY = 86400
 MAX_RESULTS = 5000
-# Threads help on Windows, where opening and listing wait on the disk and the virus scanner.
-# On Linux/Android those calls are quick and threads only add waiting for each other.
-SNIFF_THREADS = 16
-WALK_THREADS = 8
+SNIFF_THREADS = 16  # files whose first bytes are read at once (Windows); measured fastest on a real PC
 CHUNK = 2 * 1024 * 1024
 # Off Windows deleted files go here instead of a Recycle Bin. Android sets it on the same storage, so moving is instant.
 TRASH = Path(os.environ.get("EFC_TRASH") or HERE / "_test_trash")
@@ -156,33 +153,23 @@ def add_warnings(items):
     """Checks that only run on shown rows: files a program has open are never pre-checked,
     and the first bytes are read to catch names that lie (e.g. a program named .mp3)."""
     picked = [i for i in items if i["selected"]]
-    busy = in_use([i["path"] for i in picked])
+    files = [i for i in items if not i["isDir"]]
+    # Both mostly wait on Windows (Restart Manager, the disk, the virus scanner), so they run side by side,
+    # with many files opened at once. Elsewhere opening is quick and threads only add waiting.
+    with ThreadPoolExecutor(SNIFF_THREADS if IS_WIN else 1) as pool:
+        busy_job = pool.submit(in_use, [i["path"] for i in picked])
+        warns = [efc.classify(Path(i["path"]))[2] for i in files] if not IS_WIN else \
+            list(pool.map(lambda i: efc.classify(Path(i["path"]))[2], files))
+        busy = busy_job.result()
     for i in picked:
         if i["path"] in busy:
             i.update(selected=False, inUse=True)
             i["reasons"].append(f"In use by {', '.join(busy[i['path']])}, so it's not checked")
-    files = [i for i in items if not i["isDir"]]
-    # Opening thousands of files is waiting on the disk and the virus scanner, not Python: do many at once.
-    with workers(SNIFF_THREADS) as pool:
-        for i, (_, _, warn) in zip(files, pool.map(lambda i: efc.classify(Path(i["path"])), files)):
-            if warn:
-                i["warn"] = True
-                i["reasons"].append("Contents don't match the name: " + warn)
+    for i, warn in zip(files, warns):
+        if warn:
+            i["warn"] = True
+            i["reasons"].append("Contents don't match the name: " + warn)
     return items
-
-
-class Inline:
-    """Stands in for a thread pool where threads don't pay off: runs each job right away."""
-    def submit(self, fn, *a):
-        f = Future()
-        f.set_result(fn(*a))
-        return f
-    map = staticmethod(map)
-    shutdown = __enter__ = __exit__ = lambda self, *a, **k: self
-
-
-def workers(n):
-    return ThreadPoolExecutor(n) if IS_WIN and n > 1 else Inline()
 
 
 def in_use(paths):
@@ -281,15 +268,6 @@ def scan_roots(drive=None):
     return roots
 
 
-def listing(d):
-    """A folder's entries without links, or None if it can't be read. Runs on the walk's helper threads."""
-    try:
-        with os.scandir(d) as it:  # on Windows each entry already carries its size and dates: no second lookup per file
-            return [e for e in it if not e.is_symlink()]
-    except OSError:
-        return None
-
-
 def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=None):
     now = time.time()
     real = lambda p: str(Path(p).resolve())
@@ -299,54 +277,50 @@ def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=
     if drive:
         packs = [x for x in packs if str(x[-1])[:2].upper() == drive[:2].upper()]
     pack_dirs = {real(p) for *_, p in packs}  # listed whole below; their single files must not be offered
+    # Our own walk with os.scandir: on Windows each entry already carries its size and dates,
+    # so there is no second lookup per file. Paths stay resolved because we never follow links.
+    stack = [(real(r), real(r).startswith(temp)) for r in roots or scan_roots(drive)]
     # Steam's website answers while we walk; titles seen before come from disk.
     titles_job = ThreadPoolExecutor(1).submit(workshop_titles, [d.name for launcher, _, d in packs if launcher == "Steam Workshop"])
-    # Listing a folder is mostly waiting on Windows, so several folders are listed at once.
-    # Paths stay resolved because we never follow links.
-    pool = workers(WALK_THREADS)
-    jobs, seen, top, seq = {}, set(), [], 0  # top: min-heap of (size, -order, ...) holding the biggest files
-
-    def visit(d, in_temp):
-        if d not in seen and d not in pack_dirs:
-            seen.add(d)
-            jobs[pool.submit(listing, d)] = (d, in_temp)
-
-    for r in roots or scan_roots(drive):
-        visit(real(r), real(r).startswith(temp))
-    while jobs and not state["cancel"]:
-        for job in wait(jobs, return_when=FIRST_COMPLETED)[0]:
-            d, in_temp = jobs.pop(job)
-            entries = job.result()
-            if entries is None:
+    seen, top, seq = set(), [], 0  # top: min-heap of (size, -order, ...) holding the biggest files
+    while stack:
+        if state["cancel"]:
+            break
+        d, in_temp = stack.pop()
+        if d in seen or d in pack_dirs:
+            continue
+        seen.add(d)
+        try:
+            with os.scandir(d) as it:
+                entries = [e for e in it if not e.is_symlink()]
+        except OSError:
+            continue
+        loose = d in loose_spots
+        files = [e for e in entries if not e.is_dir()]
+        # A folder holding .exe/.dll files is an installed program: its files are in use, skip it.
+        if not in_temp and not loose and any(e.name.lower().endswith((".exe", ".dll")) for e in files):
+            continue
+        for e in entries:
+            sub_temp = in_temp or e.path == temp
+            if e.is_dir() and (sub_temp or (e.name.lower() not in SKIP_DIRS and not e.name.startswith("."))):
+                stack.append((e.path, sub_temp))
+        progress(len(files), None)
+        in_dl = d == downloads
+        for e in files:
+            if e.name.lower() == "desktop.ini":
                 continue
-            loose = d in loose_spots
-            files = [e for e in entries if not e.is_dir()]
-            # A folder holding .exe/.dll files is an installed program: its files are in use, skip it.
-            if not in_temp and not loose and any(e.name.lower().endswith((".exe", ".dll")) for e in files):
+            try:
+                st = e.stat()
+            except OSError:
                 continue
-            for e in entries:
-                sub_temp = in_temp or e.path == temp
-                if e.is_dir() and (sub_temp or (e.name.lower() not in SKIP_DIRS and not e.name.startswith("."))):
-                    visit(e.path, sub_temp)
-            progress(len(files), None)
-            in_dl = d == downloads
-            for e in files:
-                if e.name.lower() == "desktop.ini":
-                    continue
-                try:
-                    st = e.stat()
-                except OSError:
-                    continue
-                # Only the biggest MAX_RESULTS files are kept, so a smaller one is dropped before any work on it.
-                if len(top) >= MAX_RESULTS and st.st_size <= top[0][0]:
-                    continue
-                r, pre = reasons_for(e.name, st, now, age_days, min_bytes, in_temp, loose, in_dl)
-                if r or include_all:
-                    seq += 1
-                    (heapq.heappush if len(top) < MAX_RESULTS else heapq.heapreplace)(top, (st.st_size, -seq, e.path, st, r, pre))
-                    progress(0, item_for(e.path, st, r, pre))
-    if state["cancel"]:
-        pool.shutdown(wait=False, cancel_futures=True)
+            # Only the biggest MAX_RESULTS files are kept, so a smaller one is dropped before any work on it.
+            if len(top) >= MAX_RESULTS and st.st_size <= top[0][0]:
+                continue
+            r, pre = reasons_for(e.name, st, now, age_days, min_bytes, in_temp, loose, in_dl)
+            if r or include_all:
+                seq += 1
+                (heapq.heappush if len(top) < MAX_RESULTS else heapq.heapreplace)(top, (st.st_size, -seq, e.path, st, r, pre))
+                progress(0, item_for(e.path, st, r, pre))
     out = [item_for(path, st, r, pre) for _, _, path, st, r, pre in sorted(top, key=lambda t: (-t[0], -t[1]))]
     try:
         titles = {} if state["cancel"] else titles_job.result(timeout=1)
@@ -367,7 +341,6 @@ def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=
                 it["reasons"][0] = f"{game} addon from Steam Workshop (item {d.name})"
             progress(0, it)
             out.append(it)
-    pool.shutdown(wait=False)
     out.sort(key=lambda i: -i["size"])
     return out[:MAX_RESULTS]
 
