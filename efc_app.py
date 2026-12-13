@@ -3,7 +3,8 @@
 Everything runs on your PC; the page talks only to this program on 127.0.0.1.
 Deleting sends files to the Recycle Bin, so you can restore them.
 """
-import ctypes, json, mimetypes, os, re, secrets, shutil, string, subprocess, sys, threading, time, urllib.error, urllib.request, webbrowser, zipfile
+import ctypes, heapq, json, mimetypes, os, re, secrets, shutil, string, subprocess, sys, threading, time, urllib.error, urllib.request, webbrowser, zipfile
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -36,6 +37,7 @@ SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "
              "recovery", "$windows.~bt", "$windows.~ws", "onedrivetemp"} | ({"android"} if IS_ANDROID else set())  # Android/data is other apps' private storage
 DAY = 86400
 MAX_RESULTS = 5000
+SNIFF_THREADS = 16  # files whose first bytes are read at once (Windows); measured fastest on a real PC
 CHUNK = 2 * 1024 * 1024
 # Off Windows deleted files go here instead of a Recycle Bin. Android sets it on the same storage, so moving is instant.
 TRASH = Path(os.environ.get("EFC_TRASH") or HERE / "_test_trash")
@@ -151,20 +153,35 @@ def add_warnings(items):
     """Checks that only run on shown rows: files a program has open are never pre-checked,
     and the first bytes are read to catch names that lie (e.g. a program named .mp3)."""
     picked = [i for i in items if i["selected"]]
-    # One Restart Manager question for all picked files; ask file by file only if something is open.
-    if picked and who_has(*(i["path"] for i in picked)):
-        for i in picked:
-            holders = who_has(i["path"])
-            if holders:
-                i.update(selected=False, inUse=True)
-                i["reasons"].append(f"In use by {', '.join(holders)}, so it's not checked")
-    for i in items:
-        if not i["isDir"]:
-            warn = efc.classify(Path(i["path"]))[2]
-            if warn:
-                i["warn"] = True
-                i["reasons"].append("Contents don't match the name: " + warn)
+    files = [i for i in items if not i["isDir"]]
+    # Both mostly wait on Windows (Restart Manager, the disk, the virus scanner), so they run side by side,
+    # with many files opened at once. Elsewhere opening is quick and threads only add waiting.
+    with ThreadPoolExecutor(SNIFF_THREADS if IS_WIN else 1) as pool:
+        busy_job = pool.submit(in_use, [i["path"] for i in picked])
+        warns = [efc.classify(Path(i["path"]))[2] for i in files] if not IS_WIN else \
+            list(pool.map(lambda i: efc.classify(Path(i["path"]))[2], files))
+        busy = busy_job.result()
+    for i in picked:
+        if i["path"] in busy:
+            i.update(selected=False, inUse=True)
+            i["reasons"].append(f"In use by {', '.join(busy[i['path']])}, so it's not checked")
+    for i, warn in zip(files, warns):
+        if warn:
+            i["warn"] = True
+            i["reasons"].append("Contents don't match the name: " + warn)
     return items
+
+
+def in_use(paths):
+    """{path: programs} for the files a program has open. Asks about half the list at a time, so a few
+    open files among thousands take a few dozen Restart Manager calls instead of one per file."""
+    holders = who_has(*paths) if paths else []
+    if not holders:
+        return {}
+    if len(paths) == 1:
+        return {paths[0]: holders}
+    half = len(paths) // 2
+    return in_use(paths[:half]) | in_use(paths[half:])
 
 
 def reasons_for(name, st, now, age_days, min_bytes, in_temp=False, loose_spot=False, in_downloads=False):
@@ -252,7 +269,7 @@ def scan_roots(drive=None):
 
 
 def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=None):
-    now, out = time.time(), []
+    now = time.time()
     real = lambda p: str(Path(p).resolve())
     temp, downloads = real(os.environ.get("TEMP", "/tmp")), real(efc.default_downloads())
     loose_spots = {real(p) for p in user_folders()}
@@ -263,7 +280,9 @@ def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=
     # Our own walk with os.scandir: on Windows each entry already carries its size and dates,
     # so there is no second lookup per file. Paths stay resolved because we never follow links.
     stack = [(real(r), real(r).startswith(temp)) for r in roots or scan_roots(drive)]
-    seen = set()
+    # Steam's website answers while we walk; titles seen before come from disk.
+    titles_job = ThreadPoolExecutor(1).submit(workshop_titles, [d.name for launcher, _, d in packs if launcher == "Steam Workshop"])
+    seen, top, seq = set(), [], 0  # top: min-heap of (size, -order, ...) holding the biggest files
     while stack:
         if state["cancel"]:
             break
@@ -286,6 +305,7 @@ def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=
             if e.is_dir() and (sub_temp or (e.name.lower() not in SKIP_DIRS and not e.name.startswith("."))):
                 stack.append((e.path, sub_temp))
         progress(len(files), None)
+        in_dl = d == downloads
         for e in files:
             if e.name.lower() == "desktop.ini":
                 continue
@@ -293,12 +313,19 @@ def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=
                 st = e.stat()
             except OSError:
                 continue
-            r, pre = reasons_for(e.name, st, now, age_days, min_bytes, in_temp, loose, d == downloads)
+            # Only the biggest MAX_RESULTS files are kept, so a smaller one is dropped before any work on it.
+            if len(top) >= MAX_RESULTS and st.st_size <= top[0][0]:
+                continue
+            r, pre = reasons_for(e.name, st, now, age_days, min_bytes, in_temp, loose, in_dl)
             if r or include_all:
-                out.append(item_for(e.path, st, r, pre))
-                progress(0, out[-1])
-    workshop = [d.name for launcher, _, d in packs if launcher == "Steam Workshop"]
-    titles = efc.workshop_titles(workshop)
+                seq += 1
+                (heapq.heappush if len(top) < MAX_RESULTS else heapq.heapreplace)(top, (st.st_size, -seq, e.path, st, r, pre))
+                progress(0, item_for(e.path, st, r, pre))
+    out = [item_for(path, st, r, pre) for _, _, path, st, r, pre in sorted(top, key=lambda t: (-t[0], -t[1]))]
+    try:
+        titles = {} if state["cancel"] else titles_job.result(timeout=1)
+    except FutureTimeout:  # Steam is slow: the names show next scan, once its answer is saved
+        titles = {}
     for launcher, game, d in packs:
         if state["cancel"]:
             break
@@ -316,6 +343,18 @@ def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=
             out.append(it)
     out.sort(key=lambda i: -i["size"])
     return out[:MAX_RESULTS]
+
+
+def workshop_titles(ids):
+    """{item id: title}, asking Steam only about items not looked up before."""
+    known = load("workshop_titles.json", {})
+    new = [i for i in ids if i not in known]
+    if new:
+        got = efc.workshop_titles(new)
+        if got:
+            known.update(got)
+            save("workshop_titles.json", known)
+    return {i: known[i] for i in ids if i in known}
 
 
 def run_scan(mode, folder, age_days, min_mb):
