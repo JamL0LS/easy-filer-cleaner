@@ -2,6 +2,13 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.18
+- New look: the name sits on a strip of label-maker tape, dark mode is a warm graphite and light mode looks like a manila folder.
+- Files you pick are marked in orange with diagonal stripes. Red is now only on the Recycle Bin buttons.
+- Each file card has a coloured tab for its type, and sizes are easier to read.
+- Moving files to the Recycle Bin no longer says the space is freed: it's freed when you empty the bin.
+- Plainer wording on the start screen and in the tour.
+
 ## 1.0.17
 - New: Easy Filer Cleaner for Android. Download the .apk below on your phone. It scans your Downloads or your whole phone (SD cards too), and deleted files go to the app's Trash until you empty it. It updates itself from here like the Windows app.
 - Phone photos (HEIC, DNG and camera raw), 3GP videos, contacts and calendar files, OBB game data and .apkm/.xapk app bundles are now sorted into the right groups.
