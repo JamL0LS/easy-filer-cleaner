@@ -498,10 +498,10 @@ function showLast(s){ lastAt = s.scannedAt; tickLast() }
 function tickLast(){ $("#last").hidden = !lastAt; if (lastAt) $("#lastText").textContent = "Last scanned " + ago(lastAt) }
 setInterval(tickLast, 60000);
 function hero(dl){
-  $("#body").innerHTML = `<div class="center"><div class="hero"><div class="orb"></div><h1>Let's tidy up</h1>
+  $("#body").innerHTML = `<div class="center"><div class="hero"><div class="orb"></div><h1>Find files you don't need</h1>
     <p>Scan your Downloads folder (${esc(dl||"")}) or your whole PC for files you probably don't need: old downloads, leftover installers,
-    unfinished downloads, huge files and old modpacks. You can also drag any folder onto this window. Nothing is deleted until you confirm,
-    and deleted files go to the Recycle Bin.</p>
+    unfinished downloads, huge files and old modpacks. You can also drag any folder onto this window. Nothing is removed until you confirm,
+    and removed files go to the Recycle Bin.</p>
     <button class="btn primary" onclick="$('#scan').click()">Start scan</button></div></div>`;
 }
 
@@ -942,7 +942,7 @@ $("#tourAgain").onclick = () => { $("#pop").classList.remove("on"); tour(0) };
 const STEPS = [
   ["#mode", "Pick what to scan", "Scan just your Downloads, or your whole PC (or one drive of it) for old, huge and leftover files. You can also drag any folder onto the window."],
   ["#content", "Pick what to remove", "Suggested files start checked, and each card says why. Click a card to keep or pick it, hover to see details, and Shift-click to pick a range."],
-  ["#bar", "Clean up safely", "Files go to the Recycle Bin, and an Undo button shows up right after. Files a program is using are never pre-checked."],
+  ["#bar", "Undo and the Recycle Bin", "Files go to the Recycle Bin, and an Undo button shows up right after. Files a program is using are never pre-checked."],
 ];
 let tourAt = -1;
 addEventListener("resize", () => { if (tourAt >= 0) tour(tourAt) });  // keep the highlight on its target
