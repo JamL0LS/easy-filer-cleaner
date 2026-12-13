@@ -2,6 +2,11 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.19
+- Whole PC scans are much faster: a scan of C: that took 35 to 40 seconds now takes about 6.
+- The check for files that are open in another program asks Windows a few dozen times instead of once per file, so having lots of programs open no longer slows the scan down.
+- Steam Workshop names are remembered between scans, and the scan never waits more than a second for Steam.
+
 ## 1.0.18
 - New look: the name sits on a strip of label-maker tape, dark mode is a warm graphite and light mode looks like a manila folder.
 - Files you pick are marked in orange with diagonal stripes. Red is now only on the Recycle Bin buttons.
