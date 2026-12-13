@@ -375,7 +375,7 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
   <div class="mprog"><div class="track"><i id="mBar"></i></div><div class="muted" id="mStep"></div></div>
   <div class="acts"><button class="btn" id="mNo">Cancel</button><button class="btn danger" id="mYes"></button></div>
 </div></div>
-<div class="freed" id="freed"><div class="box"><div class="muted">You freed</div><div class="big" id="freedN">0 B</div><div class="muted" id="freedSub"></div></div></div>
+<div class="freed" id="freed"><div class="box"><div class="muted">Moved to the Recycle Bin</div><div class="big" id="freedN">0 B</div><div class="muted" id="freedSub"></div></div></div>
 <div class="tour-dim" id="tourDim"></div><div class="tour-ring" id="tourRing" hidden></div>
 <div class="tour-card" id="tourCard" hidden role="dialog" aria-labelledby="tourH"><h4 id="tourH"></h4><p id="tourP"></p>
   <div class="acts"><span id="tourStep"></span><button class="btn small" id="tourSkip">Skip</button><button class="btn small primary" id="tourNext">Next</button></div></div>
@@ -729,7 +729,7 @@ async function run(action, one){  // one: the single card's bin button, no confi
   const ok = one ? true : action === "move"
     ? await confirmBox(`Move ${arr.length} item${arr.length>1?"s":""} to ${target}?`, `${size} in all. Moving to another drive copies first, so big folders can take a while. You can undo right after.`, "Move", arr)
     : action === "recycle"
-    ? await confirmBox(`Move ${arr.length} item${arr.length>1?"s":""} to the Recycle Bin?`, `This frees ${size}. You can undo right after, or restore them from the Recycle Bin later.`, "Move to Recycle Bin", arr)
+    ? await confirmBox(`Move ${arr.length} item${arr.length>1?"s":""} to the Recycle Bin?`, `That's ${size}. The space is freed once you empty the Recycle Bin. You can undo right after, or restore them from the Recycle Bin later.`, "Move to Recycle Bin", arr)
     : await confirmBox(`Sort ${arr.length} file${arr.length>1?"s":""} into folders?`, `They go into Downloads\\Sorted\\<Type>\\<Format>. You can undo right after.`, "Sort files", arr);
   if (!ok) return;
   const paths = new Set(arr.map(i => i.path));
@@ -896,9 +896,9 @@ async function checkUpdate(manual){
 setTimeout(checkUpdate, 2500);
 $("#sortBtn").onclick = () => run("sort");
 
-// ----- "You freed X" finish -----
+// ----- "Moved X to the Recycle Bin" finish -----
 function celebrate(bytes, n){
-  const f = $("#freed"); $("#freedSub").textContent = `${n} item${n>1?"s":""} moved to the Recycle Bin`;
+  const f = $("#freed"); $("#freedSub").textContent = `${n} item${n>1?"s":""}. Empty the Recycle Bin to free the space.`;
   f.classList.add("on"); shownBytes = 0; countTo($("#freedN"), bytes, human, 900);
   const close = () => { f.classList.remove("on"); f.onclick = null; shownBytes = 0; updateBar() };
   f.onclick = close; setTimeout(close, 2600);
