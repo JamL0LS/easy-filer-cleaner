@@ -304,7 +304,6 @@ def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=
     # Listing a folder is mostly waiting on Windows, so several folders are listed at once.
     # Paths stay resolved because we never follow links.
     pool = workers(WALK_THREADS)
-    sizes = {d: pool.submit(efc.folder_size, d) for *_, d in packs}
     jobs, seen, top, seq = {}, set(), [], 0  # top: min-heap of (size, -order, ...) holding the biggest files
 
     def visit(d, in_temp):
@@ -356,7 +355,7 @@ def scan_pc(age_days, min_bytes, progress, roots=None, include_all=False, drive=
     for launcher, game, d in packs:
         if state["cancel"]:
             break
-        size = sizes[d].result()
+        size = efc.folder_size(d)
         if size >= min_bytes // 4:
             st = d.stat()
             idle = int((now - st.st_mtime) / DAY)

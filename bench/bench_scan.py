@@ -1,5 +1,5 @@
 """Times a Whole PC scan the same way the app runs it, split into phases.
-Usage: python bench_scan.py <folder with efc_app.py> [drive, default C:\\] [--fg] [--threads=N]
+Usage: python bench_scan.py <folder with efc_app.py> [drive, default C:\\] [--fg] [--threads=N] [--walk=N]
 --fg skips Windows background (low I/O priority) mode, to measure what it costs."""
 import ctypes, os, sys, time
 sys.path.insert(0, sys.argv[1])
@@ -22,6 +22,8 @@ if "--fg" in sys.argv:
 for a in sys.argv:
     if a.startswith("--threads="):
         app.SNIFF_THREADS = int(a.split("=")[1])
+    if a.startswith("--walk="):
+        app.WALK_THREADS = int(a.split("=")[1])
 app.save = lambda *a: None  # don't overwrite the user's last scan
 app.state.update(status="scanning", folder=drive if os.name == "nt" else None, found=[], scanned=0)
 t0 = time.perf_counter()
