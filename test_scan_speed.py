@@ -20,9 +20,10 @@ with tempfile.TemporaryDirectory() as t:
         p.parent.mkdir(exist_ok=True)
         p.write_bytes(b"x" * (n * 7 % 31))
         os.utime(p, (old, old))
-    everything = efc_app.scan_pc(180, 1, lambda *a: None, roots=[Path(t)])
+    scan = lambda: efc_app.scan_pc(180, 1, lambda *a: None, roots=[Path(t)], include_all=True)  # no modpacks from this PC
+    everything = scan()
     efc_app.MAX_RESULTS = 10
-    top = efc_app.scan_pc(180, 1, lambda *a: None, roots=[Path(t)])
+    top = scan()
     assert [i["size"] for i in top] == [i["size"] for i in everything][:10]
     assert len(everything) == 50
 print("scan speed checks passed")
