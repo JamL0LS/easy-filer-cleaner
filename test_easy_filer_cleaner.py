@@ -50,7 +50,7 @@ assert r["done"] == [] and r["failed"][0]["error"] == "not in scan results"
 print("app checks passed")
 
 # whole-PC rules: skip installed-program folders, never offer single files inside a modpack,
-# and only preselect old files in Downloads
+# and only preselect old files in Downloads, never documents/photos/videos/music for age alone
 import os, time
 with tempfile.TemporaryDirectory() as t:
     home = Path(t)
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as t:
     old = time.time() - 400 * 86400
     def mk(rel, data=b"x"):
         p = home / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(data); os.utime(p, (old, old)); return p
-    mk("Downloads/old.txt"); mk("Pictures/old.jpg", b"\xff\xd8\xff")
+    mk("Downloads/old.txt"); mk("Downloads/old.zip", b"PK\x05\x06" + b"\0" * 18); mk("Pictures/old.jpg", b"\xff\xd8\xff")
     mk("Games/Tool/tool.exe", b"MZ"); mk("Games/Tool/data.bin")
     mk("curseforge/minecraft/Instances/Pack/mods/a.jar", b"PK\x03\x04" + b"0" * 2000)
     mk("ad/.minecraft/versions/1.21/x.jar", b"PK\x03\x04" + b"0" * 2000)
@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as t:
     items = {Path(i["path"]).name: i for i in efc_app.add_warnings(efc_app.scan_pc(180, 1, lambda *a: None, roots=[home]))}
     assert items["junk.dat"]["selected"] and "Temporary file" in items["junk.dat"]["reasons"]
     assert items["fake.mp3"]["warn"] and not items["old.txt"]["warn"]
-    assert items["old.txt"]["selected"] and not items["old.jpg"]["selected"]
+    assert items["old.zip"]["selected"] and not items["old.txt"]["selected"] and not items["old.jpg"]["selected"]  # age never ticks your own documents
     assert "data.bin" not in items and "a.jar" not in items
     assert items["Pack"]["launcher"] == "CurseForge" and items["Pack"]["game"] == "Minecraft"
     assert ".minecraft" in items and "versions" not in items
@@ -211,3 +211,14 @@ with tempfile.TemporaryDirectory() as d:
     efc_app.load_last_scan()
     assert efc_app.state["items"][0]["preview"] == "folder"
 print("old saved scan checks passed")
+
+# a .jar says whether it's a Minecraft mod or a plain Java program
+import zipfile
+with tempfile.TemporaryDirectory() as t:
+    mod, prog = Path(t, "mod.jar"), Path(t, "tool.jar")
+    with zipfile.ZipFile(mod, "w") as z: z.writestr("fabric.mod.json", "{}")
+    with zipfile.ZipFile(prog, "w") as z: z.writestr("META-INF/MANIFEST.MF", "Main-Class: X")
+    Path(t, "bad.jar").write_bytes(b"nope")
+    assert efc_app.is_mc_mod(str(mod)) is True and efc_app.is_mc_mod(str(prog)) is False
+    assert efc_app.is_mc_mod(str(Path(t, "bad.jar"))) is None
+print("jar checks passed")

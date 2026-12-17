@@ -2,6 +2,17 @@
 
 Each `## <version>` section becomes the notes of that GitHub Release, and the app's update pop-up shows them.
 
+## 1.0.20
+- Old documents, photos, videos and music are no longer ticked for you just because they're old. They still show up, so you can tick them yourself.
+- The Recycle Bin box now says why each file is on the list.
+- Each file card shows its reason in full, right under the name.
+- .jar files say whether they're a Minecraft mod or a Java program.
+- The big number in the side panel is now what you've ticked, not everything that was found.
+- Sorting into folders and moving to a folder are one Move button.
+- Empty Recycle Bin moved into settings, away from the Scan button.
+- The click hints by the search box go away once you've picked a file.
+- Type colours are easier to tell apart in the storage bar.
+
 ## 1.0.19
 - Whole PC scans are much faster: a scan of C: that took 35 to 40 seconds now takes about 6.
 - The check for files that are open in another program asks Windows a few dozen times instead of once per file, so having lots of programs open no longer slows the scan down.
