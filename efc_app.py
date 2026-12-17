@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 import easy_filer_cleaner as efc
 
-VERSION = "1.0.19"  # raise with each release, same as the MSI's Version
+VERSION = "1.0.20"  # raise with each release, same as the MSI's Version
 UPDATE_REPO = "JamL0LS/easy-filer-cleaner"  # GitHub repo whose latest release holds the .msi
 HERE = Path(__file__).resolve().parent
 TOKEN = secrets.token_urlsafe(24)
@@ -36,6 +36,7 @@ SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "
              "system volume information", "appdata", "node_modules", ".git", "steamapps",
              "recovery", "$windows.~bt", "$windows.~ws", "onedrivetemp"} | ({"android"} if IS_ANDROID else set())  # Android/data is other apps' private storage
 DAY = 86400
+PERSONAL = {"Documents", "Images", "Video", "Audio"}  # shown when old, never pre-ticked for age
 MAX_RESULTS = 5000
 SNIFF_THREADS = 16  # files whose first bytes are read at once (Windows); measured fastest on a real PC
 CHUNK = 2 * 1024 * 1024
@@ -47,7 +48,7 @@ state = {"status": "idle", "scanned": 0, "items": [], "known": {}, "mode": None,
 lock = threading.Lock()
 upd = {"status": "idle", "got": 0, "total": 0, "error": None}
 APPDIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "EasyFilerCleaner"
-DEFAULTS = {"tourDone": False, "theme": "dark", "reduceMotion": False, "reminder": False, "ignored": []}
+DEFAULTS = {"tourDone": False, "hintsSeen": False, "theme": "dark", "reduceMotion": False, "reminder": False, "ignored": []}
 TASK = "Easy Filer Cleaner weekly reminder"
 
 
@@ -165,11 +166,27 @@ def add_warnings(items):
         if i["path"] in busy:
             i.update(selected=False, inUse=True)
             i["reasons"].append(f"In use by {', '.join(busy[i['path']])}, so it's not checked")
+    for i in files:
+        if i["format"] == "JAR":
+            i["mcmod"] = is_mc_mod(i["path"])
     for i, warn in zip(files, warns):
         if warn:
             i["warn"] = True
             i["reasons"].append("Contents don't match the name: " + warn)
     return items
+
+
+MC_MOD_FILES = {"fabric.mod.json", "quilt.mod.json", "mcmod.info", "META-INF/mods.toml", "META-INF/neoforge.mods.toml", "litemod.json"}
+
+
+def is_mc_mod(path):
+    """True for a Minecraft mod, False for a plain Java program, None if the .jar can't be read.
+    Only the zip's file list is read (it sits at the end), not the whole file."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            return not MC_MOD_FILES.isdisjoint(z.namelist())
+    except (OSError, zipfile.BadZipFile):
+        return None
 
 
 def in_use(paths):
@@ -201,7 +218,8 @@ def reasons_for(name, st, now, age_days, min_bytes, in_temp=False, loose_spot=Fa
     # and reading a file to check its contents would reset that date anyway.
     if idle >= age_days:
         r.append(f"Not changed in {int(idle)} days")
-        pre = pre or in_downloads  # old photos in Pictures etc. are never preselected
+        # age alone never ticks your own stuff (a tax return, a song): only other old downloads
+        pre = pre or (in_downloads and efc.EXT_TO_CAT.get(ext) not in PERSONAL)
     if st.st_size >= min_bytes:
         r.append(f"Big file ({efc.human(st.st_size)})")
     return r, pre
@@ -920,7 +938,7 @@ class Handler(BaseHTTPRequestHandler):
             save("settings.json", settings)
             return self.send_json({"ok": True, "ignoredCount": len(settings["ignored"])})
         if u.path == "/api/settings":
-            for k in ("tourDone", "theme", "reduceMotion"):
+            for k in ("tourDone", "theme", "reduceMotion", "hintsSeen"):
                 if k in data:
                     settings[k] = data[k]
             if data.get("unhideAll"):
